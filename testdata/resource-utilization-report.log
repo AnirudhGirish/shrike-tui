@@ -1,0 +1,14 @@
+# Synthetic fixture modelled on common place-and-route report layouts.
+# TODO(verify-against-local-goconfigure): replace with a real eda-placer report.
+=====================================================
+ Resource Utilization Report  (SLG47910V)
+=====================================================
+ Resource              Used / Available   Util
+ LUTs                   423 / 1120        37.8%
+ DFFs                   301 / 1120        26.9%
+ BRAM                     8 / 32 kb       25.0%
+ IOs                      7 / 19
+
+ Timing Summary
+ Fmax (clk) : 61.35 MHz
+ All constraints met

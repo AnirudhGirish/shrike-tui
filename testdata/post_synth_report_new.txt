@@ -1,0 +1,14 @@
+
+=== full_adder ===
+
+        5 wires
+       11 wire bits
+        5 public wires
+       11 public wire bits
+        3 ports
+        5 port bits
+        4 cells
+        2   LUT3
+        1   LUT2
+        1   FDRE
+

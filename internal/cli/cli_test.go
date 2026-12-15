@@ -3,9 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vicharak-in/shrike-tui/internal/toolchain"
 )
 
 func run(t *testing.T, args ...string) (string, error) {
@@ -80,5 +83,38 @@ func TestWaveCmd(t *testing.T) {
 	}
 	if !strings.Contains(out, "clk") || !strings.Contains(out, "▔") || !strings.Contains(out, "count[8]") {
 		t.Fatal(out)
+	}
+}
+
+func TestBuildDryRun(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := run(t, "-C", dir, "init", "b", "--template", "blink"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "-C", filepath.Join(dir, "b"), "build", "--dry-run", "-j", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"synth_xilinx -nobram -noiopad -nodsp -abc9 -top blink", "FPGA_DATA", "-MAX_CPU 2", "FPGA_bitstream_MCU.bin"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %q in\n%s", s, out)
+		}
+	}
+}
+
+func TestFlashRefusesOTP(t *testing.T) {
+	dir := t.TempDir()
+	otp := filepath.Join(dir, "FPGA_bitstream_OTP.bin")
+	os.WriteFile(otp, []byte{0}, 0o644)
+	_, err := run(t, "flash", "--bin", otp, "--board", "shrike-lite", "--port", "/dev/null")
+	if err == nil || !strings.Contains(err.Error(), "OTP safety lock") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFormatUtil(t *testing.T) {
+	s := FormatUtil(toolchain.Utilization{LUT: 560, DFF: 10, BRAMBits: 8192, Source: "x"})
+	if !strings.Contains(s, "560 / 1120") || !strings.Contains(s, "(50.0%)") || !strings.Contains(s, "8 / 32 kb") {
+		t.Fatal(s)
 	}
 }
