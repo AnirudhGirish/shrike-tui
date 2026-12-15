@@ -14,14 +14,14 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
-	"github.com/vicharak-in/shrike-tui/internal/boards"
-	"github.com/vicharak-in/shrike-tui/internal/config"
-	"github.com/vicharak-in/shrike-tui/internal/doctor"
-	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/schematic"
-	"github.com/vicharak-in/shrike-tui/internal/setup"
-	"github.com/vicharak-in/shrike-tui/internal/tools"
-	"github.com/vicharak-in/shrike-tui/internal/workflow"
+	"github.com/AnirudhGirish/shrike-tui/internal/boards"
+	"github.com/AnirudhGirish/shrike-tui/internal/config"
+	"github.com/AnirudhGirish/shrike-tui/internal/doctor"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/schematic"
+	"github.com/AnirudhGirish/shrike-tui/internal/setup"
+	"github.com/AnirudhGirish/shrike-tui/internal/tools"
+	"github.com/AnirudhGirish/shrike-tui/internal/workflow"
 )
 
 // Seams for tests.

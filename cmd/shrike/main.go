@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/vicharak-in/shrike-tui/internal/cli"
+	"github.com/AnirudhGirish/shrike-tui/internal/cli"
 )
 
 func main() {

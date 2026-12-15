@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/vicharak-in/shrike-tui/internal/config"
+	"github.com/AnirudhGirish/shrike-tui/internal/config"
 )
 
 // Version is set via -ldflags "-X .../internal/cli.Version=v0.1.0".

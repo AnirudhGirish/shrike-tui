@@ -6,9 +6,9 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 
-	"github.com/vicharak-in/shrike-tui/internal/config"
-	"github.com/vicharak-in/shrike-tui/internal/doctor"
-	"github.com/vicharak-in/shrike-tui/internal/tui/theme"
+	"github.com/AnirudhGirish/shrike-tui/internal/config"
+	"github.com/AnirudhGirish/shrike-tui/internal/doctor"
+	"github.com/AnirudhGirish/shrike-tui/internal/tui/theme"
 )
 
 // Doctor is the setup pane: dependency checklist, Go Configure path editor

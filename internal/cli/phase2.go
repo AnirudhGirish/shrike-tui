@@ -9,11 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/schematic"
-	"github.com/vicharak-in/shrike-tui/internal/sim"
-	"github.com/vicharak-in/shrike-tui/internal/tools"
-	"github.com/vicharak-in/shrike-tui/internal/workflow"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/schematic"
+	"github.com/AnirudhGirish/shrike-tui/internal/sim"
+	"github.com/AnirudhGirish/shrike-tui/internal/tools"
+	"github.com/AnirudhGirish/shrike-tui/internal/workflow"
 )
 
 func (a *app) printer() execx.Sink {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/vicharak-in/shrike-tui/internal/project"
-	"github.com/vicharak-in/shrike-tui/internal/tui/theme"
+	"github.com/AnirudhGirish/shrike-tui/internal/project"
+	"github.com/AnirudhGirish/shrike-tui/internal/tui/theme"
 )
 
 // Files is the project file tree plus the parsed Verilog module list.

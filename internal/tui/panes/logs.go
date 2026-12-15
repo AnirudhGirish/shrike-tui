@@ -6,8 +6,8 @@ package panes
 import (
 	"strings"
 
-	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/tui/theme"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/tui/theme"
 )
 
 const maxLogLines = 5000

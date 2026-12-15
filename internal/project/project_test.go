@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/pcf"
+	"github.com/AnirudhGirish/shrike-tui/internal/pcf"
 )
 
 func TestParseModules(t *testing.T) {

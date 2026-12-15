@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/vicharak-in/shrike-tui/internal/sim"
-	"github.com/vicharak-in/shrike-tui/internal/tui/theme"
+	"github.com/AnirudhGirish/shrike-tui/internal/sim"
+	"github.com/AnirudhGirish/shrike-tui/internal/tui/theme"
 )
 
 // Waves is the interactive timing-diagram pane.

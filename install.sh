@@ -1,7 +1,7 @@
 #!/bin/sh
 # shrike installer — one command from a fresh machine to "ready to flash":
 #
-#   curl -fsSL https://raw.githubusercontent.com/vicharak-in/shrike-tui/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/AnirudhGirish/shrike-tui/main/install.sh | sh
 #
 # or, from a source checkout:   ./install.sh
 #
@@ -12,12 +12,12 @@
 # Environment:
 #   SHRIKE_BIN_DIR    install directory (default: where shrike already is, else ~/.local/bin)
 #   SHRIKE_VERSION    release tag to install (default: latest)
-#   SHRIKE_REPO       GitHub repo (default: vicharak-in/shrike-tui)
+#   SHRIKE_REPO       GitHub repo (default: AnirudhGirish/shrike-tui)
 #   SHRIKE_NO_SETUP=1 only install the binary
 # Arguments are passed to `shrike setup` (e.g. --yes, --all, --no-board).
 set -eu
 
-REPO="${SHRIKE_REPO:-vicharak-in/shrike-tui}"
+REPO="${SHRIKE_REPO:-AnirudhGirish/shrike-tui}"
 VERSION="${SHRIKE_VERSION:-latest}"
 
 if [ -t 1 ]; then c1='\033[1;36m' c2='\033[1;33m' c3='\033[1;31m' c0='\033[0m'; else c1='' c2='' c3='' c0=''; fi
@@ -61,7 +61,7 @@ built=""
 if [ -n "$here" ] && [ -f "$here/go.mod" ] && [ -d "$here/cmd/shrike" ] && have go; then
   say "building from source in $here"
   ver=$(git -C "$here" describe --tags --always --dirty 2>/dev/null || echo dev)
-  (cd "$here" && go build -trimpath -ldflags "-s -w -X github.com/vicharak-in/shrike-tui/internal/cli.Version=$ver" -o "$tmp/shrike" ./cmd/shrike) \
+  (cd "$here" && go build -trimpath -ldflags "-s -w -X github.com/AnirudhGirish/shrike-tui/internal/cli.Version=$ver" -o "$tmp/shrike" ./cmd/shrike) \
     || die "go build failed"
   built=1
 else

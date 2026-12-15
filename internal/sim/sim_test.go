@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
 )
 
 func fixture(t *testing.T) *VCD {

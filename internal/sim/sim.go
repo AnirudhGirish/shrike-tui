@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/vicharak-in/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
 )
 
 // Options configures a simulation run.

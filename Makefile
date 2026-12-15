@@ -1,5 +1,5 @@
 BINARY  := shrike
-PKG     := github.com/vicharak-in/shrike-tui
+PKG     := github.com/AnirudhGirish/shrike-tui
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X $(PKG)/internal/cli.Version=$(VERSION)
 

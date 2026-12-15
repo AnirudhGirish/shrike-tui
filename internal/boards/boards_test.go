@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/boards/pinmaps"
-	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/safety"
+	"github.com/AnirudhGirish/shrike-tui/internal/boards/pinmaps"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/safety"
 )
 
 func bitstream(t *testing.T, name string) string {

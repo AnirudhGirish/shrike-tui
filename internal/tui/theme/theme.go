@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/vicharak-in/shrike-tui/internal/toolchain"
+	"github.com/AnirudhGirish/shrike-tui/internal/toolchain"
 )
 
 // Palette.

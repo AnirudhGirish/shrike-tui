@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/vicharak-in/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
 )
 
 // Protocol is a terminal image protocol.

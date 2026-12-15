@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/boards"
-	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/setup"
-	"github.com/vicharak-in/shrike-tui/internal/tools"
+	"github.com/AnirudhGirish/shrike-tui/internal/boards"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/setup"
+	"github.com/AnirudhGirish/shrike-tui/internal/tools"
 )
 
 // freshMachine makes every tool, Go Configure and the board invisible.

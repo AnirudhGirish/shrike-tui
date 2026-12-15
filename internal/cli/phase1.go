@@ -10,12 +10,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/vicharak-in/shrike-tui/internal/boards"
-	"github.com/vicharak-in/shrike-tui/internal/config"
-	"github.com/vicharak-in/shrike-tui/internal/doctor"
-	"github.com/vicharak-in/shrike-tui/internal/pcf"
-	"github.com/vicharak-in/shrike-tui/internal/project"
-	"github.com/vicharak-in/shrike-tui/templates"
+	"github.com/AnirudhGirish/shrike-tui/internal/boards"
+	"github.com/AnirudhGirish/shrike-tui/internal/config"
+	"github.com/AnirudhGirish/shrike-tui/internal/doctor"
+	"github.com/AnirudhGirish/shrike-tui/internal/pcf"
+	"github.com/AnirudhGirish/shrike-tui/internal/project"
+	"github.com/AnirudhGirish/shrike-tui/templates"
 )
 
 // readLine reads one line of user input. A single buffered reader is shared

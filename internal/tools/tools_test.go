@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/config"
-	"github.com/vicharak-in/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/config"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
 )
 
 func TestPathPrecedence(t *testing.T) {

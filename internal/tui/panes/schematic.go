@@ -3,8 +3,8 @@ package panes
 import (
 	"fmt"
 
-	"github.com/vicharak-in/shrike-tui/internal/schematic"
-	"github.com/vicharak-in/shrike-tui/internal/tui/theme"
+	"github.com/AnirudhGirish/shrike-tui/internal/schematic"
+	"github.com/AnirudhGirish/shrike-tui/internal/tui/theme"
 )
 
 // Schematic holds the live circuit-diagram state.

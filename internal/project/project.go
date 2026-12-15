@@ -22,9 +22,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/vicharak-in/shrike-tui/internal/boards"
-	"github.com/vicharak-in/shrike-tui/internal/boards/pinmaps"
-	"github.com/vicharak-in/shrike-tui/templates"
+	"github.com/AnirudhGirish/shrike-tui/internal/boards"
+	"github.com/AnirudhGirish/shrike-tui/internal/boards/pinmaps"
+	"github.com/AnirudhGirish/shrike-tui/templates"
 )
 
 // ManifestName is the project manifest file name.

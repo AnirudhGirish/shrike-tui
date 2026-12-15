@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/vicharak-in/shrike-tui/internal/doctor"
+	"github.com/AnirudhGirish/shrike-tui/internal/doctor"
 )
 
 // Kind classifies a step.

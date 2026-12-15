@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/toolchain"
+	"github.com/AnirudhGirish/shrike-tui/internal/toolchain"
 )
 
 func run(t *testing.T, args ...string) (string, error) {

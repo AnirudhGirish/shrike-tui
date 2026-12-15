@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/config"
-	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/tools"
+	"github.com/AnirudhGirish/shrike-tui/internal/config"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/tools"
 )
 
 func fakeDoctor(have map[string]string, goos string) *Doctor {

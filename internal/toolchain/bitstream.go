@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vicharak-in/shrike-tui/internal/safety"
+	"github.com/AnirudhGirish/shrike-tui/internal/safety"
 )
 
 // AXIWords is the expected payload size of FPGA_bitstream_AXI.log (1024×11).

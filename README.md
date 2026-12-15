@@ -15,7 +15,7 @@ doctor → init → sim → schematic → build → flash → monitor
 One command installs `shrike`, puts it on your `PATH` and runs `shrike setup`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vicharak-in/shrike-tui/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/AnirudhGirish/shrike-tui/main/install.sh | sh
 ```
 
 From a source checkout (needs Go 1.25+), `./install.sh` builds and installs the same way. Arguments go to `shrike setup` (for example `./install.sh --yes`).

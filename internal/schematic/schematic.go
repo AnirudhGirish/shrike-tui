@@ -19,7 +19,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/vicharak-in/shrike-tui/internal/execx"
+	"github.com/AnirudhGirish/shrike-tui/internal/execx"
 )
 
 // Mode selects the yosys flow.

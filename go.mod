@@ -1,4 +1,4 @@
-module github.com/vicharak-in/shrike-tui
+module github.com/AnirudhGirish/shrike-tui
 
 go 1.25.5
 

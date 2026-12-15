@@ -6,8 +6,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 
-	"github.com/vicharak-in/shrike-tui/internal/serial"
-	"github.com/vicharak-in/shrike-tui/internal/tui/theme"
+	"github.com/AnirudhGirish/shrike-tui/internal/serial"
+	"github.com/AnirudhGirish/shrike-tui/internal/tui/theme"
 )
 
 const maxSerialLines = 2000

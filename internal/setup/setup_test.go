@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vicharak-in/shrike-tui/internal/doctor"
+	"github.com/AnirudhGirish/shrike-tui/internal/doctor"
 )
 
 // report marks every dependency missing except the named ones.

@@ -7,13 +7,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/vicharak-in/shrike-tui/internal/boards"
-	"github.com/vicharak-in/shrike-tui/internal/project"
-	"github.com/vicharak-in/shrike-tui/internal/safety"
-	"github.com/vicharak-in/shrike-tui/internal/schematic"
-	"github.com/vicharak-in/shrike-tui/internal/sim"
-	"github.com/vicharak-in/shrike-tui/internal/toolchain"
-	"github.com/vicharak-in/shrike-tui/internal/tools"
+	"github.com/AnirudhGirish/shrike-tui/internal/boards"
+	"github.com/AnirudhGirish/shrike-tui/internal/project"
+	"github.com/AnirudhGirish/shrike-tui/internal/safety"
+	"github.com/AnirudhGirish/shrike-tui/internal/schematic"
+	"github.com/AnirudhGirish/shrike-tui/internal/sim"
+	"github.com/AnirudhGirish/shrike-tui/internal/toolchain"
+	"github.com/AnirudhGirish/shrike-tui/internal/tools"
 )
 
 // SimOptions builds simulation options for a project.
