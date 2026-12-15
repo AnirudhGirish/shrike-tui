@@ -94,12 +94,5 @@ func LastUtilization(p *project.Project) toolchain.Utilization {
 		u = toolchain.ParseYosysStat(f)
 		f.Close()
 	}
-	for _, rep := range []string{"resource-utilization-report.log", "FPGA_resource-utilization-report.log"} {
-		if f, err := os.Open(filepath.Join(p.BuildDir(), rep)); err == nil {
-			u = toolchain.Merge(toolchain.ParsePnRReport(f), u)
-			f.Close()
-			break
-		}
-	}
-	return u
+	return toolchain.Merge(toolchain.ReadPnRReports(p.BuildDir()), u)
 }

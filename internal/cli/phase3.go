@@ -35,8 +35,8 @@ func FormatUtil(u toolchain.Utilization) string {
 		return fmt.Sprintf("  %-5s [%s%s] %5d / %d%s (%.1f%%)", label, strings.Repeat("█", n), strings.Repeat("░", 20-n), used, capacity, unit, pct)
 	}
 	s := []string{"utilization (" + u.Source + "):",
-		bar("LUT", u.LUT, toolchain.CapLUT, ""),
-		bar("DFF", u.DFF, toolchain.CapDFF, ""),
+		bar("LUT", u.LUT, u.LUTCapacity(), ""),
+		bar("DFF", u.DFF, u.DFFCapacity(), ""),
 		bar("BRAM", u.BRAMBits/1024, toolchain.CapBRAMBits/1024, " kb"),
 	}
 	if u.FmaxMHz > 0 {

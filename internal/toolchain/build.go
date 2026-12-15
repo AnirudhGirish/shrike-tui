@@ -367,13 +367,7 @@ func (b *Builder) pnr(ctx context.Context, p Project, o Options, sink execx.Sink
 	if _, err := os.Stat(ps.AXILog); err != nil {
 		return fmt.Errorf("eda-placer did not produce %s", filepath.Base(ps.AXILog))
 	}
-	for _, rep := range []string{"resource-utilization-report.log", "FPGA_resource-utilization-report.log"} {
-		if rf, err := os.Open(filepath.Join(p.BuildDir, rep)); err == nil {
-			res.Utilization = Merge(ParsePnRReport(rf), res.Utilization)
-			rf.Close()
-			break
-		}
-	}
+	res.Utilization = Merge(ReadPnRReports(p.BuildDir), res.Utilization)
 	return nil
 }
 

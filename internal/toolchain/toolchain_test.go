@@ -292,3 +292,34 @@ func TestVerilatorRootForBundledBinary(t *testing.T) {
 		t.Fatalf("system verilator should not get VERILATOR_ROOT: %v", c.Env)
 	}
 }
+
+// Fixtures captured from a real Go Configure eda-placer run (blink design).
+func TestRealEFLXReports(t *testing.T) {
+	f, _ := os.Open(testdata("eflx/PNR_RESOURCE.log"))
+	defer f.Close()
+	u := ParseEFLXResource(f)
+	if u.LUT != 38 || u.DFF != 33 || u.LUTCap != 560 || u.DFFCap != 560 {
+		t.Fatalf("resource %+v", u)
+	}
+	if p := Pct(u.LUT, u.LUTCapacity()); p < 6.7 || p > 6.9 { // report says 6.8%
+		t.Fatalf("LUT pct %.2f", p)
+	}
+	g, _ := os.Open(testdata("eflx/PNR_TIMING.log"))
+	defer g.Close()
+	fmax, met := ParseEFLXTiming(g)
+	if fmax != 99.92 || met != nil {
+		t.Fatalf("timing %v %v", fmax, met)
+	}
+	dir := t.TempDir()
+	for _, n := range []string{"PNR_RESOURCE.log", "PNR_TIMING.log"} {
+		b, _ := os.ReadFile(testdata("eflx/" + n))
+		os.WriteFile(filepath.Join(dir, n), b, 0o644)
+	}
+	if r := ReadPnRReports(dir); r.LUT != 38 || r.FmaxMHz != 99.92 {
+		t.Fatalf("ReadPnRReports %+v", r)
+	}
+	met2 := strings.NewReader("Achievable Frequency(MHz)\n  clk clk <UDEF_clk>  20000  (0,10000)  10008  99.920\n")
+	if _, m := ParseEFLXTiming(met2); m == nil || !*m {
+		t.Fatal("explicit constraint should report met")
+	}
+}

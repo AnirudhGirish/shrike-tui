@@ -1,0 +1,35 @@
+
+
+####   Resource Utilization Report   ####
+
+    Top level module name: blink
+
+    Resource usage:
+      10 Logic 6-LUT RBBs
+           38 RBB LUTs utilized (up to 4 per RBB)
+           33 RBB FFs utilized (up to 4 pairs per RBB)
+       2 I/O RBBs
+            3 Output pins
+            1 Output FFs utilized
+       1 Clock
+           Clock 0: net     2, clk, Fanout: 10 RBBs
+           Total 1 unique clocks
+    need 0 DSP and 1 Logic-Memory EFLX 1K Tiles.
+
+ 
+####   Resource Utilization Complete   ####
+
+TILE-REQ:		0		0		0		1
+
+### Total EFLX resources from current floorplan: ###
+                       184 IOBs
+                       140 Logic 6-LUT RBBs
+                              40 RBBs support RAM/SR
+
+Usage of Logic RBBs is 7.1%.
+    Logic-Memory RBB for RAM/Shift-Register is 0.0%.
+Usage of LUTs is 6.8%.
+    dual-LUTs is 0.9%.
+Usage of FF is 5.9%.
+    dual-FF is 0.0%.
+Usage of IO RBB is 1.1%.

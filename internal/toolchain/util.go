@@ -3,6 +3,8 @@ package toolchain
 import (
 	"bufio"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,6 +26,25 @@ type Utilization struct {
 	FmaxMHz   float64
 	TimingMet *bool
 	Source    string // which report the numbers came from
+	// LUTCap/DFFCap come from eda-placer's floorplan totals when known;
+	// zero means "use the datasheet constants".
+	LUTCap, DFFCap int
+}
+
+// LUTCapacity is the LUT capacity to show utilization against.
+func (u Utilization) LUTCapacity() int {
+	if u.LUTCap > 0 {
+		return u.LUTCap
+	}
+	return CapLUT
+}
+
+// DFFCapacity is the flip-flop capacity to show utilization against.
+func (u Utilization) DFFCapacity() int {
+	if u.DFFCap > 0 {
+		return u.DFFCap
+	}
+	return CapDFF
 }
 
 // Known reports whether any numbers were parsed.
@@ -168,6 +189,115 @@ func ParsePnRReport(r io.Reader) Utilization {
 	return u
 }
 
+// Real eda-placer (EFLX compiler, Go Configure v6) report formats, verified
+// against PNR_RESOURCE.log / PNR_TIMING.log from an actual run:
+//
+//	38 RBB LUTs utilized (up to 4 per RBB)
+//	33 RBB FFs utilized (up to 4 pairs per RBB)
+//	140 Logic 6-LUT RBBs            (floorplan totals section)
+//	clk  clk  <UDEF_clk>  (auto) 2000  (0,1000)  10008  99.920   (timing table)
+var (
+	eflxLUT     = regexp.MustCompile(`^\s*(\d+)\s+RBB LUTs utilized`)
+	eflxFF      = regexp.MustCompile(`^\s*(\d+)\s+RBB FFs utilized`)
+	eflxRBB     = regexp.MustCompile(`^\s*(\d+)\s+Logic 6-LUT RBBs\s*$`)
+	eflxPerRBB  = regexp.MustCompile(`up to (\d+)`)
+	eflxMemBits = regexp.MustCompile(`(?i)(\d+)\s+(?:RAM|BRAM|memory)\s+bits? utilized`)
+	eflxFreq    = regexp.MustCompile(`Achievable Frequency\(MHz\)`)
+	eflxRow     = regexp.MustCompile(`^\s*\S+\s+\S+\s+<[^>]*>\s+(?:\(auto\)\s+)?(\d+)\s+\S+\s+(\d+)\s+([\d.]+)\s*$`)
+)
+
+// ParseEFLXResource parses eda-placer's PNR_RESOURCE.log.
+func ParseEFLXResource(r io.Reader) Utilization {
+	u := Utilization{}
+	sc := bufio.NewScanner(r)
+	inTotals := false
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.Contains(line, "Total EFLX resources") {
+			inTotals = true
+		}
+		if m := eflxLUT.FindStringSubmatch(line); m != nil {
+			u.LUT, _ = strconv.Atoi(m[1])
+			u.Source = "eda-placer PNR_RESOURCE.log"
+		}
+		if m := eflxFF.FindStringSubmatch(line); m != nil {
+			u.DFF, _ = strconv.Atoi(m[1])
+			u.Source = "eda-placer PNR_RESOURCE.log"
+		}
+		if m := eflxMemBits.FindStringSubmatch(line); m != nil {
+			u.BRAMBits, _ = strconv.Atoi(m[1])
+		}
+		if m := eflxRBB.FindStringSubmatch(line); m != nil && inTotals {
+			n, _ := strconv.Atoi(m[1])
+			u.LUTCap, u.DFFCap = 4*n, 4*n // "up to 4 per RBB"
+		}
+	}
+	return u
+}
+
+// ParseEFLXTiming parses the clock table in eda-placer's PNR_TIMING.log.
+// The constrained period is "(auto)" unless an SDC is given, so timing is
+// only reported as met/failed when an explicit constraint exists.
+func ParseEFLXTiming(r io.Reader) (fmax float64, met *bool) {
+	sc := bufio.NewScanner(r)
+	inTable := false
+	for sc.Scan() {
+		line := sc.Text()
+		if eflxFreq.MatchString(line) {
+			inTable = true
+			continue
+		}
+		if !inTable {
+			continue
+		}
+		m := eflxRow.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		f, _ := strconv.ParseFloat(m[3], 64)
+		if fmax == 0 || f < fmax { // slowest clock bounds the design
+			fmax = f
+		}
+		if !strings.Contains(line, "(auto)") {
+			want, _ := strconv.Atoi(m[1])
+			got, _ := strconv.Atoi(m[2])
+			ok := got <= want
+			if met == nil || !ok {
+				met = &ok
+			}
+		}
+	}
+	return fmax, met
+}
+
+// ReadPnRReports reads whatever post-PnR reports exist in buildDir.
+func ReadPnRReports(buildDir string) Utilization {
+	var u Utilization
+	if f, err := os.Open(filepath.Join(buildDir, "PNR_RESOURCE.log")); err == nil {
+		u = ParseEFLXResource(f)
+		f.Close()
+	} else {
+		for _, rep := range []string{"resource-utilization-report.log", "FPGA_resource-utilization-report.log"} {
+			if f, err := os.Open(filepath.Join(buildDir, rep)); err == nil {
+				u = ParsePnRReport(f)
+				f.Close()
+				break
+			}
+		}
+	}
+	if f, err := os.Open(filepath.Join(buildDir, "PNR_TIMING.log")); err == nil {
+		fmax, met := ParseEFLXTiming(f)
+		f.Close()
+		if fmax > 0 {
+			u.FmaxMHz, u.TimingMet = fmax, met
+			if u.Source == "" {
+				u.Source = "eda-placer PNR_TIMING.log"
+			}
+		}
+	}
+	return u
+}
+
 // Merge prefers post-PnR numbers but fills gaps from synthesis.
 func Merge(pnr, synth Utilization) Utilization {
 	if !pnr.Known() {
@@ -181,6 +311,9 @@ func Merge(pnr, synth Utilization) Utilization {
 	}
 	if pnr.BRAMBits == 0 {
 		pnr.BRAMBits = synth.BRAMBits
+	}
+	if pnr.Carry == 0 {
+		pnr.Carry = synth.Carry
 	}
 	return pnr
 }

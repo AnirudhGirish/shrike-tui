@@ -1039,8 +1039,8 @@ func (m Model) statusBar() string {
 	if m.w < 120 {
 		bw = 4
 	}
-	gauges := theme.Gauge("LUT", u.LUT, toolchain.CapLUT, bw, "", k) + "  " +
-		theme.Gauge("DFF", u.DFF, toolchain.CapDFF, bw, "", k) + "  " +
+	gauges := theme.Gauge("LUT", u.LUT, u.LUTCapacity(), bw, "", k) + "  " +
+		theme.Gauge("DFF", u.DFF, u.DFFCapacity(), bw, "", k) + "  " +
 		theme.Gauge("BRAM", u.BRAMBits/1024, toolchain.CapBRAMBits/1024, bw, "kb", k)
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(gauges)
 	if gap < 1 {
