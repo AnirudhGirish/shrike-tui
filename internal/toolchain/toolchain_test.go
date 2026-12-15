@@ -276,3 +276,19 @@ func TestPlanMentionsEveryStage(t *testing.T) {
 		}
 	}
 }
+
+func TestVerilatorRootForBundledBinary(t *testing.T) {
+	t.Setenv("VERILATOR_ROOT", "")
+	os.Unsetenv("VERILATOR_ROOT")
+	root := filepath.Join(t.TempDir(), "verilator")
+	os.MkdirAll(filepath.Join(root, "bin"), 0o755)
+	os.MkdirAll(filepath.Join(root, "include"), 0o755)
+	bin := filepath.Join(root, "bin", "verilator_bin")
+	c := LintCmd(Tools{Verilator: bin}, Project{SrcDir: "/s"})
+	if len(c.Env) != 1 || c.Env[0] != "VERILATOR_ROOT="+root {
+		t.Fatalf("env %v", c.Env)
+	}
+	if c := LintCmd(Tools{Verilator: "/opt/homebrew/bin/verilator"}, Project{}); len(c.Env) != 0 {
+		t.Fatalf("system verilator should not get VERILATOR_ROOT: %v", c.Env)
+	}
+}

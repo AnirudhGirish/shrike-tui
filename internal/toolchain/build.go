@@ -141,7 +141,21 @@ func LintCmd(t Tools, p Project) execx.Cmd {
 	for _, s := range p.Sources {
 		args = append(args, filepath.Base(s))
 	}
-	return execx.Cmd{Name: t.Verilator, Args: args, Dir: p.SrcDir}
+	return execx.Cmd{Name: t.Verilator, Args: args, Dir: p.SrcDir, Env: verilatorEnv(t.Verilator)}
+}
+
+// verilatorEnv sets VERILATOR_ROOT for a bundled verilator_bin (Go
+// Configure ships .../external/verilator/{bin,include}; verilator_bin refuses
+// to run without VERILATOR_ROOT, which the GUI normally sets).
+func verilatorEnv(bin string) []string {
+	if bin == "" || os.Getenv("VERILATOR_ROOT") != "" || !strings.HasPrefix(filepath.Base(bin), "verilator_bin") {
+		return nil
+	}
+	root := filepath.Dir(filepath.Dir(bin))
+	if _, err := os.Stat(filepath.Join(root, "include")); err != nil {
+		return nil
+	}
+	return []string{"VERILATOR_ROOT=" + root}
 }
 
 // SynthCmd is the yosys invocation.
@@ -206,7 +220,11 @@ func (b *Builder) run(ctx context.Context, c execx.Cmd, screen []string, sink ex
 	if sink != nil {
 		sink(execx.Line{Stream: execx.Info, Text: "$ " + c.String()})
 	}
-	return b.Runner.Run(ctx, c, sink)
+	err := b.Runner.Run(ctx, c, sink)
+	if err != nil && strings.Contains(err.Error(), "bad CPU type") {
+		return fmt.Errorf("%w\n  %s is an Intel (x86_64) binary; on Apple Silicon install Rosetta 2:\n  softwareupdate --install-rosetta --agree-to-license", err, filepath.Base(c.Name))
+	}
+	return err
 }
 
 // Build runs the full flow.

@@ -147,6 +147,9 @@ type ExitError struct {
 }
 
 func (e *ExitError) Error() string {
+	if e.Code < 0 {
+		return fmt.Sprintf("%s was terminated by a signal (crashed or killed)", e.Cmd.Name)
+	}
 	return fmt.Sprintf("%s exited with status %d", e.Cmd.Name, e.Code)
 }
 

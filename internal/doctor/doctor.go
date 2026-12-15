@@ -194,6 +194,11 @@ func (d *Doctor) check(ctx context.Context, dep Dep, mgrs []string) Result {
 	default:
 		r.Status = Pass
 	}
+	if r.Path != "" && NeedsRosetta(r.Path) {
+		r.Status = Fail
+		r.Hint = RosettaHint
+		return r
+	}
 	if r.Path != "" && len(dep.VersionArgs) > 0 {
 		r.Version = d.version(ctx, r.Path, dep.VersionArgs)
 	}
