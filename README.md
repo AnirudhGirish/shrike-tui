@@ -36,13 +36,13 @@ Programming a Shrike normally means juggling the Go Configure GUI, a simulator, 
 
 | | |
 |---|---|
-| ⚡ **One-command setup** | `shrike setup` installs iverilog, yosys, netlistsvg, mpremote and friends; handles Rosetta on Apple Silicon; finds Go Configure; puts MicroPython on the board. Safe to re-run. |
-| 🔬 **Simulation in the terminal** | iverilog + vvp with Unicode waveforms right under your testbench output. No GTKWave window needed. |
-| 🧩 **Real schematics** | IEEE gate diagrams of any module via yosys + netlistsvg, drawn inline in Kitty, iTerm2 and Sixel terminals (with a text fallback everywhere else). |
-| 🏗️ **Go Configure, headless** | The same lint → synth → place & route flow as the GUI, with LUT/FF/BRAM gauges and Fmax from eda-placer's report. |
-| 🔌 **Flash and monitor** | Detects the board over USB, loads the bitstream, and gives you a MicroPython serial console. Wi-Fi flashing for Shrike-Fi. |
-| 🖥️ **A full TUI** | Run `shrike` with no arguments: files, modules, schematic, waveforms, serial and setup in one keyboard-driven screen. |
-| 🛡️ **Safe by design** | Only the volatile SRAM bitstream is ever written. The FPGA's one-time-programmable memory cannot be touched. |
+| **One-command setup** | `shrike setup` installs iverilog, yosys, netlistsvg, mpremote and friends; handles Rosetta on Apple Silicon; finds Go Configure; puts MicroPython on the board. Safe to re-run. |
+| **Simulation in the terminal** | iverilog + vvp with Unicode waveforms right under your testbench output. No GTKWave window needed. |
+| **Real schematics** | IEEE gate diagrams of any module via yosys + netlistsvg, drawn inline in Kitty, iTerm2 and Sixel terminals (with a text fallback everywhere else). |
+| **Go Configure, headless** | The same lint → synth → place & route flow as the GUI, with LUT/FF/BRAM gauges and Fmax from eda-placer's report. |
+| **Flash and monitor** | Detects the board over USB, loads the bitstream, and gives you a MicroPython serial console. Wi-Fi flashing for Shrike-Fi. |
+| **A full TUI** | Run `shrike` with no arguments: files, modules, schematic, waveforms, serial and setup in one keyboard-driven screen. |
+| **Safe by design** | Only the volatile SRAM bitstream is ever written. The FPGA's one-time-programmable memory cannot be touched. |
 
 <p align="center">
   <img src="docs/demo-tui.gif" alt="The shrike terminal UI: simulate, waveforms, schematic, doctor and build" width="900">
@@ -61,7 +61,7 @@ All three Vicharak Shrike boards pair an MCU with the **Renesas ForgeFPGA SLG479
 
 | Board | MCU | Status |
 |---|---|---|
-| **Shrike Lite** | RP2040 | ✅ Verified end to end on hardware |
+| **Shrike Lite** | RP2040 | Verified end to end on hardware |
 | **Shrike** | RP2350 | Supported, not yet tested on hardware |
 | **Shrike-Fi** | ESP32-S3 | Supported, not yet tested on hardware (USB and Wi-Fi flashing) |
 
