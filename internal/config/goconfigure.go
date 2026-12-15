@@ -30,7 +30,19 @@ const LinuxExternal = "/opt/go-configure-sw-hub/bin/external"
 // customary install locations and are searched recursively for the binaries,
 // so an exact sub-path is not required; users can always override in
 // config.toml ([goconfigure] root / yosys / eda_placer / verilator).
+//
+// SHRIKE_GOCONFIGURE_ROOTS (a $PATH-style list) replaces the built-in search
+// locations; set it empty to disable discovery.
 func GoConfigureRoots(goos string) []string {
+	if v, ok := os.LookupEnv("SHRIKE_GOCONFIGURE_ROOTS"); ok {
+		var roots []string
+		for _, r := range filepath.SplitList(v) {
+			if r != "" {
+				roots = append(roots, r)
+			}
+		}
+		return roots
+	}
 	switch goos {
 	case "darwin":
 		roots := []string{"/opt/go-configure-sw-hub"}
@@ -192,7 +204,7 @@ func isFile(p string) bool {
 }
 
 // ErrNoGoConfigure is returned when the proprietary toolchain is missing.
-var ErrNoGoConfigure = errors.New("Renesas Go Configure Software Hub not found (set [goconfigure] in config.toml or run `shrike doctor`)")
+var ErrNoGoConfigure = errors.New("synthesis toolchain not found: install Renesas Go Configure Software Hub, then run `shrike setup`")
 
 // GoConfigureDownloadURL is the official Renesas product page.
 const GoConfigureDownloadURL = "https://www.renesas.com/software-tool/go-configure-software-hub"

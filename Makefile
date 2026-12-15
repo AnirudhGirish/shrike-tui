@@ -3,10 +3,10 @@ PKG     := github.com/vicharak-in/shrike-tui
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X $(PKG)/internal/cli.Version=$(VERSION)
 
-.PHONY: build install test race vet lint fmt cross clean
+.PHONY: build install test race vet lint fmt cross release clean
 
 build:
-	go build -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/shrike
+	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/shrike
 
 install:
 	go install -ldflags '$(LDFLAGS)' ./cmd/shrike
@@ -38,6 +38,11 @@ cross:
 		GOOS=darwin GOARCH=arm64 go build -ldflags '$(LDFLAGS)' -o dist/$(BINARY)-darwin-arm64 ./cmd/shrike; \
 		GOOS=darwin GOARCH=amd64 CGO_ENABLED=1 CC="clang -arch x86_64" go build -ldflags '$(LDFLAGS)' -o dist/$(BINARY)-darwin-amd64 ./cmd/shrike; \
 	fi
+
+# Release artifacts as published on GitHub (install.sh downloads these).
+release: cross
+	cd dist && (command -v sha256sum >/dev/null && sha256sum shrike-* || shasum -a 256 shrike-*) > checksums.txt
+	@cat dist/checksums.txt
 
 clean:
 	rm -rf $(BINARY) dist

@@ -13,19 +13,32 @@ import (
 	"github.com/vicharak-in/shrike-tui/internal/boards"
 	"github.com/vicharak-in/shrike-tui/internal/config"
 	"github.com/vicharak-in/shrike-tui/internal/doctor"
-	"github.com/vicharak-in/shrike-tui/internal/execx"
 	"github.com/vicharak-in/shrike-tui/internal/pcf"
 	"github.com/vicharak-in/shrike-tui/internal/project"
 	"github.com/vicharak-in/shrike-tui/templates"
 )
 
+// readLine reads one line of user input. A single buffered reader is shared
+// so consecutive prompts never lose type-ahead.
+func (a *app) readLine() (string, bool) {
+	if a.inr == nil {
+		a.inr = bufio.NewReader(a.in)
+	}
+	s, err := a.inr.ReadString('\n')
+	if err != nil && s == "" {
+		return "", false
+	}
+	return strings.TrimSpace(s), true
+}
+
 func (a *app) confirm(prompt string) bool {
 	fmt.Fprintf(a.out, "%s [y/N] ", prompt)
-	sc := bufio.NewScanner(a.in)
-	if !sc.Scan() {
+	ans, ok := a.readLine()
+	if !ok {
+		fmt.Fprintln(a.out)
 		return false
 	}
-	ans := strings.ToLower(strings.TrimSpace(sc.Text()))
+	ans = strings.ToLower(ans)
 	return ans == "y" || ans == "yes"
 }
 
@@ -52,37 +65,16 @@ func (a *app) doctorCmd() *cobra.Command {
 			rep := d.Run(cmd.Context())
 			fmt.Fprint(a.out, doctor.Format(rep))
 			if !install {
-				if len(doctor.InstallPlan(rep)) > 0 {
-					fmt.Fprintln(a.out, "\nRun `shrike doctor --install` to install the missing open-source tools.")
+				if _, _, f := rep.Counts(); f > 0 || len(doctor.InstallPlan(rep)) > 0 {
+					fmt.Fprintln(a.out, "\nRun `shrike setup` to install everything that is missing.")
 				}
 				return nil
 			}
-			plan := doctor.InstallPlan(rep)
-			if len(plan) == 0 {
-				fmt.Fprintln(a.out, "\nNothing to install automatically.")
-				return nil
-			}
-			fmt.Fprintln(a.out, "\nThe following commands will be run:")
-			for _, c := range plan {
-				fmt.Fprintln(a.out, "  "+c)
-			}
-			if !yes && !a.confirm("Proceed?") {
-				fmt.Fprintln(a.out, "aborted")
-				return nil
-			}
-			for _, c := range plan {
-				fmt.Fprintln(a.out, "$ "+c)
-				err := execx.OS{}.Run(cmd.Context(), doctor.ShellCmd(d.GOOS, c), func(l execx.Line) {
-					fmt.Fprintln(a.out, "  "+l.Text)
-				})
-				if err != nil {
-					fmt.Fprintf(a.errOut, "  failed: %v\n", err)
-				}
-			}
-			return nil
+			fmt.Fprintln(a.out, "\n`shrike doctor --install` is now `shrike setup`, which also handles Rosetta,\nGo Configure and board firmware. Running the tools step:")
+			return a.runSetup(cmd.Context(), yes, false, false, true)
 		},
 	}
-	cmd.Flags().BoolVar(&install, "install", false, "install missing open-source tools (asks for confirmation)")
+	cmd.Flags().BoolVar(&install, "install", false, "install missing tools (same as `shrike setup --no-board`)")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask for confirmation with --install")
 	cmd.Flags().StringVar(&gcRoot, "goconfigure", "", "set and save the Go Configure install directory")
 	return cmd

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -287,7 +288,7 @@ Firmware comes from the latest GitHub release of vicharak-in/shrike unless
 			if probe {
 				ok, err := ad.Probe(cmd.Context(), port)
 				if err != nil {
-					return fmt.Errorf("probe: %w", err)
+					return fmt.Errorf("no MicroPython REPL answered (%v)\n  is the board connected, in MicroPython mode, and not open in another monitor?\n  first-time setup: shrike firmware --board %s", err, info.ID)
 				}
 				if ok {
 					fmt.Fprintln(a.out, "MicroPython with the shrike module is installed ✓")
@@ -296,28 +297,7 @@ Firmware comes from the latest GitHub release of vicharak-in/shrike unless
 				}
 				return nil
 			}
-			if file == "" {
-				client := &http.Client{Timeout: 5 * time.Minute}
-				fmt.Fprintln(a.errOut, "fetching", boards.ReleasesURL)
-				rel, err := boards.FetchRelease(cmd.Context(), client, boards.ReleasesURL)
-				if err != nil {
-					return err
-				}
-				asset, err := rel.FirmwareAsset(info)
-				if err != nil {
-					return err
-				}
-				cache, err := config.CacheDir()
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(a.errOut, "downloading %s (%s)\n", asset.Name, rel.Tag)
-				file, err = boards.Download(cmd.Context(), client, asset, filepath.Join(cache, "firmware", rel.Tag))
-				if err != nil {
-					return err
-				}
-			}
-			if err := ad.InstallFirmware(cmd.Context(), file, port, a.printer()); err != nil {
+			if err := a.installFirmware(cmd.Context(), ad, file, port); err != nil {
 				return err
 			}
 			fmt.Fprintf(a.out, "%s firmware installed; the board will reboot into MicroPython.\nverify: shrike firmware --probe\n", info.Name)
@@ -329,6 +309,32 @@ Firmware comes from the latest GitHub release of vicharak-in/shrike unless
 	cmd.Flags().StringVarP(&port, "port", "p", "", "serial port (Shrike-Fi / --probe)")
 	cmd.Flags().BoolVar(&probe, "probe", false, "only check whether MicroPython + shrike module are present")
 	return cmd
+}
+
+// installFirmware downloads (unless file is set) and installs the board's
+// MicroPython firmware.
+func (a *app) installFirmware(ctx context.Context, ad boards.BoardAdapter, file, port string) error {
+	if file == "" {
+		client := &http.Client{Timeout: 5 * time.Minute}
+		fmt.Fprintln(a.errOut, "fetching", boards.ReleasesURL)
+		rel, err := boards.FetchRelease(ctx, client, boards.ReleasesURL)
+		if err != nil {
+			return err
+		}
+		asset, err := rel.FirmwareAsset(ad.Info())
+		if err != nil {
+			return err
+		}
+		cache, err := config.CacheDir()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(a.errOut, "downloading %s (%s)\n", asset.Name, rel.Tag)
+		if file, err = boards.Download(ctx, client, asset, filepath.Join(cache, "firmware", rel.Tag)); err != nil {
+			return err
+		}
+	}
+	return ad.InstallFirmware(ctx, file, port, a.printer())
 }
 
 func (a *app) otaReceiverCmd() *cobra.Command {

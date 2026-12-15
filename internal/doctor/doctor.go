@@ -51,20 +51,21 @@ type Dep struct {
 	Alt         []string          // alternatives that satisfy the requirement
 	Install     map[string]string // package manager -> install command
 	Manual      string            // manual install note (e.g. download URL)
+	Optional    bool              // nice-to-have; `shrike setup` skips it unless --all
 }
 
 // Deps is the dependency catalogue.
 var Deps = []Dep{
 	{Name: "eda-placer", Tool: "eda-placer", Group: GroupBuild, Required: true, Purpose: "Renesas place & route + bitstream", Manual: "Install Renesas Go Configure Software Hub: " + config.GoConfigureDownloadURL},
 	{Name: "yosys (Go Configure)", Tool: "gc-yosys", Group: GroupBuild, Required: true, VersionArgs: []string{"-V"}, Purpose: "synthesis (synth_xilinx flow)", Alt: []string{"yosys"}, Manual: "Bundled with Go Configure Software Hub; a system yosys is used as a fallback"},
-	{Name: "verilator (Go Configure)", Tool: "gc-verilator", Group: GroupBuild, VersionArgs: []string{"--version"}, Purpose: "lint before synthesis", Alt: []string{"verilator"}, Install: map[string]string{"brew": "brew install verilator", "apt": "sudo apt install -y verilator"}},
-	{Name: "iverilog", Tool: "iverilog", Group: GroupSim, Required: true, VersionArgs: []string{"-V"}, Purpose: "compile testbenches", Install: map[string]string{"brew": "brew install icarus-verilog", "apt": "sudo apt install -y iverilog", "winget": "winget install --id=IcarusVerilog.IcarusVerilog -e"}},
-	{Name: "vvp", Tool: "vvp", Group: GroupSim, Required: true, VersionArgs: []string{"-V"}, Purpose: "run simulations (ships with iverilog)", Install: map[string]string{"brew": "brew install icarus-verilog", "apt": "sudo apt install -y iverilog"}},
-	{Name: "surfer / gtkwave", Tool: "surfer", Group: GroupSim, Purpose: "optional external waveform viewer", Alt: []string{"gtkwave"}, Install: map[string]string{"brew": "brew install surfer", "apt": "sudo apt install -y gtkwave", "cargo": "cargo install --git https://gitlab.com/surfer-project/surfer surfer"}},
-	{Name: "yosys", Tool: "yosys", Group: GroupSchematic, VersionArgs: []string{"-V"}, Purpose: "netlist JSON for schematics", Alt: []string{"gc-yosys"}, Install: map[string]string{"brew": "brew install yosys", "apt": "sudo apt install -y yosys"}},
+	{Name: "verilator (Go Configure)", Tool: "gc-verilator", Group: GroupBuild, VersionArgs: []string{"--version"}, Purpose: "lint before synthesis", Alt: []string{"verilator"}, Install: map[string]string{"brew": "brew install verilator", "apt": "sudo apt-get install -y verilator", "dnf": "sudo dnf install -y verilator", "pacman": "sudo pacman -S --needed --noconfirm verilator"}},
+	{Name: "iverilog", Tool: "iverilog", Group: GroupSim, Required: true, VersionArgs: []string{"-V"}, Purpose: "compile testbenches", Install: map[string]string{"brew": "brew install icarus-verilog", "apt": "sudo apt-get install -y iverilog", "dnf": "sudo dnf install -y iverilog", "pacman": "sudo pacman -S --needed --noconfirm iverilog", "winget": "winget install --id=IcarusVerilog.IcarusVerilog -e"}},
+	{Name: "vvp", Tool: "vvp", Group: GroupSim, Required: true, VersionArgs: []string{"-V"}, Purpose: "run simulations (ships with iverilog)", Install: map[string]string{"brew": "brew install icarus-verilog", "apt": "sudo apt-get install -y iverilog", "dnf": "sudo dnf install -y iverilog", "pacman": "sudo pacman -S --needed --noconfirm iverilog", "winget": "winget install --id=IcarusVerilog.IcarusVerilog -e"}},
+	{Name: "surfer / gtkwave", Tool: "surfer", Group: GroupSim, Purpose: "optional external waveform viewer", Optional: true, Alt: []string{"gtkwave"}, Install: map[string]string{"brew": "brew install surfer", "apt": "sudo apt-get install -y gtkwave", "dnf": "sudo dnf install -y gtkwave", "pacman": "sudo pacman -S --needed --noconfirm gtkwave", "cargo": "cargo install --git https://gitlab.com/surfer-project/surfer surfer"}},
+	{Name: "yosys", Tool: "yosys", Group: GroupSchematic, VersionArgs: []string{"-V"}, Purpose: "netlist JSON for schematics", Alt: []string{"gc-yosys"}, Install: map[string]string{"brew": "brew install yosys", "apt": "sudo apt-get install -y yosys", "dnf": "sudo dnf install -y yosys", "pacman": "sudo pacman -S --needed --noconfirm yosys"}},
 	{Name: "netlistsvg", Tool: "netlistsvg", Group: GroupSchematic, Purpose: "IEEE gate-symbol SVG schematics", Install: map[string]string{"npm": "npm install -g netlistsvg"}},
-	{Name: "resvg", Tool: "resvg", Group: GroupSchematic, VersionArgs: []string{"--version"}, Purpose: "SVG → PNG rasterizer", Alt: []string{"rsvg-convert"}, Install: map[string]string{"brew": "brew install resvg", "apt": "sudo apt install -y librsvg2-bin", "cargo": "cargo install resvg"}},
-	{Name: "chafa", Tool: "chafa", Group: GroupSchematic, VersionArgs: []string{"--version"}, Purpose: "image fallback for terminals without graphics", Install: map[string]string{"brew": "brew install chafa", "apt": "sudo apt install -y chafa", "winget": "winget install hpjansson.Chafa"}},
+	{Name: "resvg", Tool: "resvg", Group: GroupSchematic, VersionArgs: []string{"--version"}, Purpose: "SVG → PNG rasterizer", Alt: []string{"rsvg-convert"}, Install: map[string]string{"brew": "brew install resvg", "apt": "sudo apt-get install -y librsvg2-bin", "dnf": "sudo dnf install -y librsvg2-tools", "pacman": "sudo pacman -S --needed --noconfirm librsvg", "cargo": "cargo install resvg"}},
+	{Name: "chafa", Tool: "chafa", Group: GroupSchematic, VersionArgs: []string{"--version"}, Purpose: "image fallback for terminals without graphics", Install: map[string]string{"brew": "brew install chafa", "apt": "sudo apt-get install -y chafa", "dnf": "sudo dnf install -y chafa", "pacman": "sudo pacman -S --needed --noconfirm chafa", "winget": "winget install hpjansson.Chafa"}},
 	{Name: "mpremote", Tool: "mpremote", Group: GroupFlash, Required: true, VersionArgs: []string{"version"}, Purpose: "upload bitstream + shrike.flash()", Install: map[string]string{"pipx": "pipx install mpremote", "pip": "python3 -m pip install --user mpremote"}},
 	{Name: "esptool", Tool: "esptool", Group: GroupFlash, VersionArgs: []string{"version"}, Purpose: "Shrike-Fi (ESP32-S3) firmware", Alt: []string{"esptool.py"}, Install: map[string]string{"pipx": "pipx install esptool", "pip": "python3 -m pip install --user esptool"}},
 }
@@ -123,7 +124,7 @@ func (d *Doctor) PackageManagers() []string {
 	case "windows":
 		cands = []string{"winget", "npm", "pipx", "pip", "cargo"}
 	default:
-		cands = []string{"apt", "brew", "npm", "pipx", "pip", "cargo"}
+		cands = []string{"apt", "dnf", "pacman", "brew", "npm", "pipx", "pip", "cargo"}
 	}
 	var have []string
 	for _, c := range cands {
@@ -151,7 +152,7 @@ func Hint(dep Dep, managers []string) string {
 	if dep.Manual != "" {
 		return dep.Manual
 	}
-	for _, m := range []string{"brew", "apt", "winget", "npm", "pipx", "pip", "cargo"} {
+	for _, m := range []string{"brew", "apt", "dnf", "pacman", "winget", "npm", "pipx", "pip", "cargo"} {
 		if cmd, ok := dep.Install[m]; ok {
 			return cmd + "   (install " + m + " first)"
 		}

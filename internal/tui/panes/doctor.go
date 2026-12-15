@@ -87,7 +87,7 @@ func (d *Doctor) Wizard(boardName string) string {
 	b.WriteString("\n" + theme.Title.Render("Toolchain") + "\n")
 	b.WriteString(theme.Key.Render("g") + theme.Label.Render(" set Go Configure install path\n"))
 	b.WriteString(theme.Key.Render("r") + theme.Label.Render(" re-run checks\n"))
-	b.WriteString(theme.Label.Render("install missing open-source tools:\n  shrike doctor --install\n\n"))
+	b.WriteString(theme.Label.Render("install everything that is missing\n(quit with q, then run):\n  shrike setup\n\n"))
 	if d.Editing {
 		b.WriteString(d.Input.View() + "\n")
 	}

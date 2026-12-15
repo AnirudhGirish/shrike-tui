@@ -131,7 +131,6 @@ type Model struct {
 	w, h    int
 	tab     tab
 	help    bool
-	focus   int // per-tab focus index
 	proj    *project.Project
 	projErr error
 	files   panes.Files

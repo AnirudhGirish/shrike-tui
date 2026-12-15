@@ -12,45 +12,46 @@ doctor → init → sim → schematic → build → flash → monitor
 
 ## Install
 
-You need Go 1.22 or newer.
+One command installs `shrike`, puts it on your `PATH` and runs `shrike setup`:
 
 ```sh
-git clone <this repo> shrike-tui && cd shrike-tui
-make install        # or: go install ./cmd/shrike
+curl -fsSL https://raw.githubusercontent.com/vicharak-in/shrike-tui/main/install.sh | sh
 ```
 
-### External tools
+From a source checkout (needs Go 1.25+), `./install.sh` builds and installs the same way. Arguments go to `shrike setup` (for example `./install.sh --yes`).
 
-`shrike doctor` checks for every external tool, prints its version and suggests an install command for your OS. `shrike doctor --install` runs those commands after you confirm.
+### What `shrike setup` does
+
+`shrike setup` takes a fresh macOS or Linux machine to "ready to build and flash". It skips anything already in place, so you can re-run it at any time:
+
+1. **Tools.** Installs Homebrew if needed (macOS), then the open-source tools through brew, apt, dnf, pacman or winget, plus `netlistsvg` through npm and `mpremote`/`esptool` through pipx. pipx avoids the `pip --user` PATH problems and distro restrictions.
+2. **Rosetta 2** (Apple Silicon only). Go Configure's `yosys` and `eda-placer` are Intel binaries.
+3. **Go Configure.** Renesas requires a free login to download it, so this is the one manual step. `setup` opens the download page, waits for you, then finds the install by itself.
+4. **Board.** If a Shrike is plugged in, `setup` checks for Vicharak MicroPython and the `shrike` module. On RP2040 and RP2350 boards it installs them if they are missing, and tells you when to hold BOOT. On a Shrike-Fi it only tells you the `shrike firmware` command, because installing overwrites the ESP32-S3's flash.
+
+Commands that start with `sudo` ask for your computer's login password. `shrike setup --dry-run` prints the plan without running anything. `--all` also installs the optional waveform viewer.
 
 | Purpose | Tools | Notes |
 |---|---|---|
-| Synthesis and place & route | Renesas **Go Configure Software Hub** (`yosys`, `verilator`, `eda-placer`) | Proprietary, so not bundled. [Download it from Renesas](https://www.renesas.com/software-tool/go-configure-software-hub), then point shrike at it with `shrike doctor --goconfigure <dir>`. |
-| Simulation | `iverilog`, `vvp` | Optional external viewer: `surfer` (`brew install surfer`) or `gtkwave`. |
+| Synthesis and place & route | Renesas **Go Configure Software Hub** (`yosys`, `verilator`, `eda-placer`) | Proprietary, so not bundled. [Download it from Renesas](https://www.renesas.com/software-tool/go-configure-software-hub). |
+| Simulation | `iverilog`, `vvp` | Optional external viewer: `surfer` or `gtkwave`. |
 | Schematics | `yosys`, `netlistsvg`, `resvg` (or `rsvg-convert`), `chafa` | `chafa` is optional because a pure-Go renderer is built in. |
 | Flashing | `mpremote`, plus `esptool` for Shrike-Fi firmware | |
 
-On macOS, the open-source tools install with:
-
-```sh
-brew install icarus-verilog yosys resvg chafa
-npm install -g netlistsvg
-pipx install mpremote esptool
-```
+`shrike doctor` shows the status of every tool at any time.
 
 shrike searches these locations for Go Configure: `/opt/go-configure-sw-hub` (Linux), `/Applications/*Go*Configure*` (macOS), and `Program Files\Renesas*` (Windows). It walks each directory to find the bundled `yosys/vNN/yosys`, `verilator/bin/verilator_bin` and `eda-placer/vNN/eda-placer`, and uses the highest version it finds. You can override any of these paths in the config file.
 
 ## Quick start
 
 ```sh
-shrike doctor                                         # 1. check the machine
-shrike firmware --board shrike-lite                   # 2. one-time: MicroPython onto the MCU (hold BOOT while plugging in)
+shrike setup                                          # 1. one-time: tools, Go Configure, board firmware
 shrike init blinky --board shrike-lite --template blink
 cd blinky
-shrike sim                                            # 3. iverilog + vvp, then inline waveforms
-shrike schematic --module blink                       # 4. IEEE gate diagram in the terminal
-shrike build                                          # 5. lint → synth → PnR → SRAM .bin, plus utilization
-shrike flash                                          # 6. mpremote cp + shrike.flash()
+shrike sim                                            # 2. iverilog + vvp, then inline waveforms
+shrike schematic --module blink                       # 3. IEEE gate diagram in the terminal
+shrike build                                          # 4. lint → synth → PnR → SRAM .bin, plus utilization
+shrike flash                                          # 5. mpremote cp + shrike.flash()
 shrike                                                # or do all of it from the TUI
 ```
 
@@ -59,7 +60,8 @@ shrike                                                # or do all of it from the
 | Command | What it does |
 |---|---|
 | `shrike` | Launch the TUI |
-| `shrike doctor [--install] [--goconfigure DIR]` | Check dependencies and print install hints. `--goconfigure` saves the Go Configure path. |
+| `shrike setup [--yes] [--dry-run] [--all] [--no-board]` | One-command machine setup (see above). Safe to re-run. |
+| `shrike doctor [--goconfigure DIR]` | Check dependencies. `--goconfigure` saves the Go Configure path. |
 | `shrike init NAME --board B --template blink\|adder` | Scaffold `shrike.toml`, `ffpga/src/*.v`, `tb/tb_main.v` and `io_map.pcf` |
 | `shrike modules` | List the Verilog modules in `ffpga/src` (★ marks the top) |
 | `shrike pins [--board B]` | List valid `io_map.pcf` assignments and the reserved MCU bridge pins |
@@ -76,7 +78,7 @@ shrike                                                # or do all of it from the
 ## The TUI
 
 ```
- shrike-tui  Shrike Lite ● cu.usbmodem101  top adder_top     LUT ▕██░░░░░░▏ 51/1120  DFF ▕█░░░░░░░▏ 34/1120  BRAM ▕░░░░░░░░▏ 0/32kb
+ shrike-tui  Shrike Lite ● cu.usbmodem101  top adder_top     LUT ▕██░░░░░░▏ 51/560  DFF ▕█░░░░░░░▏ 34/560  BRAM ▕░░░░░░░░▏ 0/32kb
  1 Workspace  2 Schematic  3 Waveforms  4 Serial  5 Doctor
 ┌ Files ─────────────────┐┌ Output ──────────────────────────────────────────────────────────┐
 │› ffpga/src/main.v      ││$ iverilog -g2012 -Wall -o sim_build/tb.vvp -s tb_main …          │
@@ -176,19 +178,26 @@ shrike flash --ota http://<board-ip>:8080/flash [--persist]
 
 Shrike-Fi has two USB-C ports. shrike tells the ESP32-S3's native USB Serial/JTAG port (`303A:*`) apart from the CH9102 UART port (`1A86:55D4`), and warns you when you're plugged into the one that probably can't reach the MicroPython REPL.
 
-## Not yet verified against real hardware or Go Configure
+## Hardware status
 
-These parts follow the public reference repos. Each is isolated in code and marked `TODO(verify-against-local-goconfigure)`. Reports from real hardware and installs are very welcome.
+**Verified end to end** on macOS (Apple Silicon) with Go Configure Software Hub and a Shrike Lite:
 
-- **Go Configure paths on macOS and Windows.** shrike searches recursively, so the exact sub-path doesn't matter.
-- **The `eda-placer` utilization report format.** The parser accepts several common layouts, and synthesis-only numbers from yosys `stat` are always available.
-- **The full set of `eda-placer` output file names** collected after place & route.
-- **Which Shrike-Fi USB-C port exposes the REPL.** This depends on the firmware build.
+- `setup`, `doctor`, `init`, `sim`, `schematic`, `build`, `flash` over USB, and `monitor`. A blink design was built, flashed and seen running on the board.
+- Go Configure discovery at `/Applications/Go Configure Software Hub.app`, including setting `VERILATOR_ROOT` for its bundled verilator.
+- eda-placer's real `PNR_RESOURCE.log` and `PNR_TIMING.log` formats (captured in `testdata/eflx/`). The SLG47910V has 140 logic RBBs, giving 560 LUTs and 560 FFs.
+- The `FPGA_bitstream_MCU.bin` layout: 11,602 words, with the header at word 320.
+
+**Not yet verified.** These follow the public reference repos. Reports are very welcome.
+
+- Linux and Windows Go Configure installs. Discovery searches recursively, so the exact sub-path doesn't matter.
+- Shrike-Fi: which USB-C port exposes the MicroPython REPL, and Wi-Fi OTA flashing.
+- Shrike RP2350.
 
 ## Development
 
 ```sh
 make test race vet lint
+make release            # cross-compiled binaries + checksums.txt in dist/
 go test -race ./...     # runs without boards or Go Configure: every adapter has an interface and a fake
 ```
 
@@ -197,6 +206,7 @@ go test -race ./...     # runs without boards or Go Configure: every adapter has
 | `internal/execx` | Cancellable subprocess runner with line streaming (and a fake for tests) |
 | `internal/config` | `config.toml`, Go Configure discovery |
 | `internal/doctor` | Dependency checks and OS install hints |
+| `internal/setup` | The `shrike setup` planner (pure and fully tested) |
 | `internal/project` | Scaffolding, `shrike.toml`, Verilog module parser |
 | `internal/pcf` | `io_map.pcf` parser, SLG47910V pin database, `io_spec_in.txt` generator |
 | `internal/sim` | iverilog/vvp runner, pure-Go VCD parser, Unicode waveform renderer |

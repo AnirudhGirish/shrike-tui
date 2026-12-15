@@ -200,7 +200,6 @@ var (
 	eflxLUT     = regexp.MustCompile(`^\s*(\d+)\s+RBB LUTs utilized`)
 	eflxFF      = regexp.MustCompile(`^\s*(\d+)\s+RBB FFs utilized`)
 	eflxRBB     = regexp.MustCompile(`^\s*(\d+)\s+Logic 6-LUT RBBs\s*$`)
-	eflxPerRBB  = regexp.MustCompile(`up to (\d+)`)
 	eflxMemBits = regexp.MustCompile(`(?i)(\d+)\s+(?:RAM|BRAM|memory)\s+bits? utilized`)
 	eflxFreq    = regexp.MustCompile(`Achievable Frequency\(MHz\)`)
 	eflxRow     = regexp.MustCompile(`^\s*\S+\s+\S+\s+<[^>]*>\s+(?:\(auto\)\s+)?(\d+)\s+\S+\s+(\d+)\s+([\d.]+)\s*$`)

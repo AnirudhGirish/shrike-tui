@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ type app struct {
 	out    io.Writer
 	errOut io.Writer
 	in     io.Reader
+	inr    *bufio.Reader
 	dir    string
 }
 
@@ -40,7 +42,7 @@ func NewRoot(out, errOut io.Writer, in io.Reader) *cobra.Command {
 		Use:   "shrike",
 		Short: "CLI + TUI for Vicharak Shrike MCU+FPGA boards (Renesas ForgeFPGA SLG47910V)",
 		Long: `shrike takes you from a fresh machine to a blinking FPGA:
-doctor → init → sim → schematic → build → flash → monitor.
+setup → init → sim → schematic → build → flash → monitor.
 
 Run with no subcommand to open the terminal UI.
 
@@ -69,7 +71,7 @@ programmable memory.`,
 	root.SetIn(in)
 	root.PersistentFlags().StringVarP(&a.dir, "project", "C", "", "project directory (default: current directory)")
 	root.AddCommand(
-		a.doctorCmd(), a.initCmd(), a.modulesCmd(), a.pinsCmd(), a.configCmd(),
+		a.setupCmd(), a.doctorCmd(), a.initCmd(), a.modulesCmd(), a.pinsCmd(), a.configCmd(),
 	)
 	a.addPhaseCommands(root)
 	return root
