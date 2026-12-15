@@ -1,0 +1,5 @@
+/shrike
+/dist/
+*.vcd
+sim_build/
+ffpga/build/

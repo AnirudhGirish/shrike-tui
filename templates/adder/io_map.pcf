@@ -1,0 +1,11 @@
+# io_map.pcf — {{PROJECT}} (full adder) on {{BOARD}}
+# Bridge pins reserved on this board: see `shrike pins --board {{BOARD}}`.
+# All I/O is 3.3 V. Never apply 5 V.
+
+set_io a        PIN_13_IN   # GPIO0 input
+set_io b        PIN_14_IN   # GPIO1 input
+set_io cin      PIN_15_IN   # GPIO2 input
+set_io sum      PIN_7       # GPIO16 (onboard LED)
+set_io sum_en   PIN_7_OE
+set_io cout     PIN_8       # GPIO17
+set_io cout_en  PIN_8_OE

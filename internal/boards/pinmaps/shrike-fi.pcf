@@ -1,0 +1,23 @@
+# io_map.pcf — Shrike-Fi (ESP32-S3 + SLG47910V)
+#
+# Syntax:  set_io <signal_name>  <assignment>     # comment
+#   PIN_N      GPIO output value      PIN_N_OE  output enable (drive 1 to enable)
+#   PIN_N_IN   GPIO input value       CLK       50 MHz oscillator clock
+#   OSC_EN     oscillator enable      PLL_EN / PLL_LOCK / PLL_CLK
+# Valid GPIO package pins: 1-9, 13-20, 23, 24.   List all: `shrike pins`
+#
+# ── RESERVED: ESP32-S3 <-> FPGA 4-bit SPI bridge ─────────────────────────
+#   FPGA pin 3 (GPIO12) <- ESP32-S3 GPIO12  SPI_SCLK
+#   FPGA pin 4 (GPIO13) <- ESP32-S3 GPIO10  SPI_SS
+#   FPGA pin 5 (GPIO14) <- ESP32-S3 GPIO11  SPI_SI  (MOSI)
+#   FPGA pin 6 (GPIO15) -> ESP32-S3 GPIO13  SPI_SO  (MISO) / CONFIG
+#   EN / PWR            <- ESP32-S3 (FPGA reset/initialisation)
+# Source: https://vicharak-in.github.io/shrike/shrike_pinouts.html
+#
+# Onboard FPGA LED: GPIO16 = package PIN_7.
+# All I/O is 3.3 V. Never apply 5 V.
+
+set_io clk     CLK         # internal 50 MHz oscillator clock
+set_io clk_en  OSC_EN      # oscillator enable (tie high in RTL)
+set_io LED     PIN_7       # GPIO16 output (onboard FPGA LED)
+set_io LED_en  PIN_7_OE    # GPIO16 output enable
