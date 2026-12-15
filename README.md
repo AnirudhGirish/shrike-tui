@@ -1,24 +1,85 @@
-# shrike-tui
+<h1 align="center">shrike-tui</h1>
 
-An all-in-one CLI and terminal UI for the **Vicharak Shrike** MCU + FPGA boards: **Shrike Lite** (RP2040), **Shrike-Fi** (ESP32-S3) and **Shrike** (RP2350). All three are built around the **Renesas ForgeFPGA SLG47910V**: 1,120 LUTs, 1,120 DFFs, 32 kb BRAM and a 50 MHz oscillator.
+<p align="center">
+  <b>From Verilog to a blinking FPGA without leaving the terminal.</b><br>
+  A CLI and terminal UI for Vicharak Shrike boards: simulate, see schematics, build with Renesas Go Configure, flash and talk to the board.
+</p>
 
-`shrike` takes you from a fresh machine to a configured FPGA without opening a GUI:
+<p align="center">
+  <a href="https://github.com/AnirudhGirish/shrike-tui/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/AnirudhGirish/shrike-tui/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/AnirudhGirish/shrike-tui/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/AnirudhGirish/shrike-tui?color=8a63d2"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-444">
+  <a href="go.mod"><img alt="Go" src="https://img.shields.io/github/go-mod/go-version/AnirudhGirish/shrike-tui?color=00ADD8"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
+</p>
 
-```
-doctor → init → sim → schematic → build → flash → monitor
-```
-
-> **Safety:** shrike only generates and flashes the **volatile SRAM** bitstream (`FPGA_bitstream_MCU.bin`), which the MCU loads over SPI at boot. It never programs the SLG47910V's one-time programmable (OTP) memory. No flag, config key or code path does that. Any file or argument that looks like OTP is rejected, and a unit test scans the source to keep it that way.
-
-## Install
-
-One command installs `shrike`, puts it on your `PATH` and runs `shrike setup`:
+<p align="center">
+  <img src="docs/demo-cli.gif" alt="shrike: init, simulate, build and flash a Shrike Lite from the terminal" width="900">
+</p>
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AnirudhGirish/shrike-tui/main/install.sh | sh
 ```
 
-From a source checkout (needs Go 1.25+), `./install.sh` builds and installs the same way. Arguments go to `shrike setup` (for example `./install.sh --yes`).
+One command installs `shrike` and every open-source tool it needs, then walks you through the one manual step (downloading Renesas Go Configure). After that:
+
+```sh
+shrike init blinky --template blink && cd blinky
+shrike sim      # testbench + waveforms in the terminal
+shrike build    # Go Configure synthesis and place & route → SRAM bitstream
+shrike flash    # the LED on your Shrike starts blinking
+```
+
+## Why
+
+Programming a Shrike normally means juggling the Go Configure GUI, a simulator, a waveform viewer, Thonny or `mpremote`, and copy-pasting bitstreams between them. `shrike` wraps the whole loop in one tool that runs where you already write code:
+
+| | |
+|---|---|
+| ⚡ **One-command setup** | `shrike setup` installs iverilog, yosys, netlistsvg, mpremote and friends; handles Rosetta on Apple Silicon; finds Go Configure; puts MicroPython on the board. Safe to re-run. |
+| 🔬 **Simulation in the terminal** | iverilog + vvp with Unicode waveforms right under your testbench output. No GTKWave window needed. |
+| 🧩 **Real schematics** | IEEE gate diagrams of any module via yosys + netlistsvg, drawn inline in Kitty, iTerm2 and Sixel terminals (with a text fallback everywhere else). |
+| 🏗️ **Go Configure, headless** | The same lint → synth → place & route flow as the GUI, with LUT/FF/BRAM gauges and Fmax from eda-placer's report. |
+| 🔌 **Flash and monitor** | Detects the board over USB, loads the bitstream, and gives you a MicroPython serial console. Wi-Fi flashing for Shrike-Fi. |
+| 🖥️ **A full TUI** | Run `shrike` with no arguments: files, modules, schematic, waveforms, serial and setup in one keyboard-driven screen. |
+| 🛡️ **Safe by design** | Only the volatile SRAM bitstream is ever written. The FPGA's one-time-programmable memory cannot be touched. |
+
+<p align="center">
+  <img src="docs/demo-tui.gif" alt="The shrike terminal UI: simulate, waveforms, schematic, doctor and build" width="900">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/schematic-full-adder.png" alt="Schematic of a full adder rendered by shrike"><br><sub><code>shrike schematic -m full_adder</code>: two half adders and an OR gate</sub></td>
+    <td width="50%"><img src="docs/screenshot-waveforms.png" alt="Waveform view in the shrike TUI"><br><sub>Waveforms tab: move the cursor with <code>h</code>/<code>l</code>, zoom with <code>+</code>/<code>-</code></sub></td>
+  </tr>
+</table>
+
+### Supported boards
+
+All three Vicharak Shrike boards pair an MCU with the **Renesas ForgeFPGA SLG47910V** (1,120 five-input LUTs, which eda-placer counts as 560 six-input LUTs, plus 560 flip-flops and 32 kb of BRAM).
+
+| Board | MCU | Status |
+|---|---|---|
+| **Shrike Lite** | RP2040 | ✅ Verified end to end on hardware |
+| **Shrike** | RP2350 | Supported, not yet tested on hardware |
+| **Shrike-Fi** | ESP32-S3 | Supported, not yet tested on hardware (USB and Wi-Fi flashing) |
+
+> **Safety:** shrike only generates and flashes the **volatile SRAM** bitstream (`FPGA_bitstream_MCU.bin`), which the MCU loads into the FPGA at boot. It never programs the SLG47910V's one-time programmable (OTP) memory. No flag, config key or code path does that. Any file or argument that looks like OTP is rejected, and a unit test scans the source to keep it that way.
+
+## Install
+
+One command installs `shrike`, puts it on your `PATH` and runs `shrike setup` (macOS and Linux):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AnirudhGirish/shrike-tui/main/install.sh | sh
+```
+
+Other ways to install:
+
+- **From source** (Go 1.25+): clone the repo and run `./install.sh`, which builds and installs the same way. Arguments go to `shrike setup` (for example `./install.sh --yes`).
+- **With Go:** `go install github.com/AnirudhGirish/shrike-tui/cmd/shrike@latest`, then `shrike setup`.
+- **Windows:** download `shrike-windows-amd64.exe` from the [latest release](https://github.com/AnirudhGirish/shrike-tui/releases/latest), rename it to `shrike.exe`, put it on your `PATH`, then run `shrike setup` (it uses winget).
 
 ### What `shrike setup` does
 
@@ -65,7 +126,7 @@ shrike                                                # or do all of it from the
 | `shrike init NAME --board B --template blink\|adder` | Scaffold `shrike.toml`, `ffpga/src/*.v`, `tb/tb_main.v` and `io_map.pcf` |
 | `shrike modules` | List the Verilog modules in `ffpga/src` (★ marks the top) |
 | `shrike pins [--board B]` | List valid `io_map.pcf` assignments and the reserved MCU bridge pins |
-| `shrike sim [--tb FILE] [--top MOD]` | Compile and run the testbench, then print Unicode waveforms |
+| `shrike sim [--signals a,b] [--tb FILE] [--top MOD]` | Compile and run the testbench, then print Unicode waveforms |
 | `shrike wave FILE.vcd [--signals a,b]` | Render any VCD file in the terminal |
 | `shrike schematic [-m MOD] [--mode rtl\|synth] [-o]` | Draw a schematic using Kitty, iTerm2, Sixel, chafa or text blocks. `-o` opens the SVG instead. |
 | `shrike build [--dry-run] [--skip-lint] [-j N]` | Run the full build flow and print LUT/DFF/BRAM gauges |
@@ -77,20 +138,7 @@ shrike                                                # or do all of it from the
 
 ## The TUI
 
-```
- shrike-tui  Shrike Lite ● cu.usbmodem101  top adder_top     LUT ▕██░░░░░░▏ 51/560  DFF ▕█░░░░░░░▏ 34/560  BRAM ▕░░░░░░░░▏ 0/32kb
- 1 Workspace  2 Schematic  3 Waveforms  4 Serial  5 Doctor
-┌ Files ─────────────────┐┌ Output ──────────────────────────────────────────────────────────┐
-│› ffpga/src/main.v      ││$ iverilog -g2012 -Wall -o sim_build/tb.vvp -s tb_main …          │
-│  ffpga/src/full_adder.v││ a b cin | cout sum                                               │
-│  io_map.pcf            ││ 0 0  0  |   0   0                                                │
-└────────────────────────┘│PASS: all 8 rows correct                                          │
-┌ Modules ───────────────┐│✓ simulation done in 0.4s                                         │
-│  full_adder            │└──────────────────────────────────────────────────────────────────┘
-│  half_adder            │┌ Quick actions ───────────────────────────────────────────────────┐
-│› ★ adder_top           ││s simulate   d schematic   b build   f flash   e edit   P persist │
-└────────────────────────┘└──────────────────────────────────────────────────────────────────┘
-```
+Run `shrike` inside a project. There are five views: **Workspace** (files, modules, live job output), **Schematic**, **Waveforms**, **Serial** and **Doctor**. The status bar shows the detected board, the top module and LUT/DFF/BRAM gauges from the last build.
 
 | Key | Action |
 |---|---|
@@ -193,12 +241,17 @@ Shrike-Fi has two USB-C ports. shrike tells the ESP32-S3's native USB Serial/JTA
 - Shrike-Fi: which USB-C port exposes the MicroPython REPL, and Wi-Fi OTA flashing.
 - Shrike RP2350.
 
+## Contributing
+
+Bug reports and pull requests are welcome, especially results from **Shrike-Fi**, **Shrike RP2350**, and **Linux or Windows** Go Configure installs. When you open an issue, include the output of `shrike doctor`.
+
 ## Development
 
 ```sh
 make test race vet lint
 make release            # cross-compiled binaries + checksums.txt in dist/
 go test -race ./...     # runs without boards or Go Configure: every adapter has an interface and a fake
+vhs docs/demo-cli.tape  # re-record the README demos (needs vhs, Go Configure and a board)
 ```
 
 | Package | Responsibility |
@@ -217,8 +270,10 @@ go test -race ./...     # runs without boards or Go Configure: every adapter has
 | `internal/safety` | The OTP lock |
 | `internal/tui` | Bubble Tea UI. It calls only the packages above, always through `tea.Cmd`s. |
 
-Contributions to the Vicharak Shrike community are welcome. Please keep the core free of UI code, keep `go test -race ./...` passing without hardware, and never add an OTP code path.
+Please keep the core free of UI code, keep `go test -race ./...` passing without hardware, and never add an OTP code path.
 
 ## License
 
 MIT, see [LICENSE](LICENSE). Code ported from trholding/shrike-gen keeps its own MIT notice in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Renesas Go Configure is proprietary and is not included.
+
+shrike-tui is an independent community project. It is not affiliated with or endorsed by Vicharak or Renesas. "Shrike" refers to Vicharak's boards, and "ForgeFPGA" and "Go Configure" are Renesas products.

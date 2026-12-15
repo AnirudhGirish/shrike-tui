@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -47,6 +49,29 @@ func (c Cmd) String() string {
 	s := strings.Join(parts, " ")
 	if c.Dir != "" {
 		s = "(cd " + quote(c.Dir) + " && " + s + ")"
+	}
+	return s
+}
+
+// Display is String shortened for humans: the program is shown by its base
+// name and the user's home directory as "~" (shorter logs that do not leak
+// account names into screenshots or bug reports).
+func (c Cmd) Display() string {
+	home, _ := os.UserHomeDir()
+	tidy := func(s string) string {
+		s = strings.ReplaceAll(strings.TrimSpace(s), "\n", "; ")
+		if home != "" && len(home) > 1 && strings.HasPrefix(s, home) {
+			return "~" + strings.TrimPrefix(s, home)
+		}
+		return s
+	}
+	parts := []string{quote(filepath.Base(c.Name))}
+	for _, a := range c.Args {
+		parts = append(parts, quote(tidy(a)))
+	}
+	s := strings.Join(parts, " ")
+	if c.Dir != "" {
+		s = "(cd " + quote(tidy(c.Dir)) + " && " + s + ")"
 	}
 	return s
 }

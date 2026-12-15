@@ -113,8 +113,8 @@ func TestFlashRefusesOTP(t *testing.T) {
 }
 
 func TestFormatUtil(t *testing.T) {
-	s := FormatUtil(toolchain.Utilization{LUT: 560, DFF: 10, BRAMBits: 8192, Source: "x"})
-	if !strings.Contains(s, "560 / 1120") || !strings.Contains(s, "(50.0%)") || !strings.Contains(s, "8 / 32 kb") {
+	s := FormatUtil(toolchain.Utilization{LUT: 280, DFF: 10, BRAMBits: 8192, Source: "x"})
+	if !strings.Contains(s, "280 / 560") || !strings.Contains(s, "(50.0%)") || !strings.Contains(s, "8 / 32 kb") {
 		t.Fatal(s)
 	}
 }

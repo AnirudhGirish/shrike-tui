@@ -94,7 +94,7 @@ func (m *mcuAdapter) exec(ctx context.Context, c execx.Cmd, sink execx.Sink) err
 		return err
 	}
 	if sink != nil {
-		sink(execx.Line{Stream: execx.Info, Text: "$ " + c.String()})
+		sink(execx.Line{Stream: execx.Info, Text: "$ " + c.Display()})
 	}
 	return m.run.Run(ctx, c, sink)
 }

@@ -1,4 +1,5 @@
 // full_adder.v — two half adders + OR (Brick 1)
+`timescale 1ns/1ps
 module full_adder (
   input  a,
   input  b,

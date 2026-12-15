@@ -2,6 +2,7 @@ package execx
 
 import (
 	"context"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -56,5 +57,15 @@ func TestCmdString(t *testing.T) {
 	s := c.String()
 	if !strings.Contains(s, "'(.*)is implicitly'") || !strings.Contains(s, "cd '/a b'") {
 		t.Fatal(s)
+	}
+}
+
+func TestDisplay(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	c := Cmd{Name: home + "/Library/Python/3.9/bin/mpremote", Args: []string{"exec", "import shrike\nshrike.flash(\"x.bin\")\n", home + "/p/a.bin"}}
+	got := c.Display()
+	want := `mpremote exec 'import shrike; shrike.flash("x.bin")' ~/p/a.bin`
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }

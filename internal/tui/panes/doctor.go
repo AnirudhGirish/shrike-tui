@@ -60,7 +60,7 @@ func (d *Doctor) Checklist() string {
 			case doctor.Fail:
 				sym = theme.Bad.Render("✗")
 			}
-			detail := x.Path
+			detail := doctor.Tilde(x.Path)
 			if x.Version != "" {
 				detail += "  " + x.Version
 			}
@@ -77,17 +77,26 @@ func (d *Doctor) Checklist() string {
 }
 
 // Wizard renders the Go Configure path editor and board firmware wizard.
+// Every line is styled on its own: lipgloss pads multi-line renders into a
+// block, which misaligns indented continuation lines.
 func (d *Doctor) Wizard(boardName string) string {
 	var b strings.Builder
-	b.WriteString(theme.Title.Render("Board firmware wizard ("+boardName+")") + "\n")
-	b.WriteString(theme.Label.Render("1. RP2040/RP2350: hold BOOT, plug in USB-C,\n   release → RPI-RP2 / RP2350 drive appears\n"))
-	b.WriteString(theme.Label.Render("   Shrike-Fi: plug in; esptool flashes over USB\n"))
-	b.WriteString(theme.Label.Render("2. ") + theme.Key.Render("w") + theme.Label.Render(" download latest vicharak-in/shrike\n   MicroPython and install it\n"))
-	b.WriteString(theme.Label.Render("3. ") + theme.Key.Render("p") + theme.Label.Render(" probe for MicroPython + shrike module\n"))
-	b.WriteString("\n" + theme.Title.Render("Toolchain") + "\n")
-	b.WriteString(theme.Key.Render("g") + theme.Label.Render(" set Go Configure install path\n"))
-	b.WriteString(theme.Key.Render("r") + theme.Label.Render(" re-run checks\n"))
-	b.WriteString(theme.Label.Render("install everything that is missing\n(quit with q, then run):\n  shrike setup\n\n"))
+	line := func(parts ...string) { b.WriteString(strings.Join(parts, "") + "\n") }
+	lbl, key := theme.Label.Render, theme.Key.Render
+	line(theme.Title.Render("Board firmware (" + boardName + ")"))
+	line(lbl("1. RP2040/RP2350: hold BOOT, plug in USB-C,"))
+	line(lbl("   release BOOT; a drive appears"))
+	line(lbl("   Shrike-Fi: just plug it in"))
+	line(lbl("2. "), key("w"), lbl(" download + install MicroPython"))
+	line(lbl("3. "), key("p"), lbl(" probe for the shrike module"))
+	line("")
+	line(theme.Title.Render("Toolchain"))
+	line(key("g"), lbl(" set Go Configure install path"))
+	line(key("r"), lbl(" re-run checks"))
+	line("")
+	line(lbl("Install everything that is missing:"))
+	line(lbl("quit with "), key("q"), lbl(", then run "), theme.Text.Render("shrike setup"))
+	line("")
 	if d.Editing {
 		b.WriteString(d.Input.View() + "\n")
 	}

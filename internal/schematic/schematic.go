@@ -183,7 +183,7 @@ func Generate(ctx context.Context, run execx.Runner, t Tools, r Request, sink ex
 		{Name: t.Netlistsvg, Args: []string{a.JSON, "-o", a.SVG}},
 	}
 	for _, c := range steps {
-		info("$ " + c.String())
+		info("$ " + c.Display())
 		if err := run.Run(ctx, c, sink); err != nil {
 			return a, fmt.Errorf("%s: %w", filepath.Base(c.Name), err)
 		}
@@ -206,7 +206,7 @@ func Generate(ctx context.Context, run execx.Runner, t Tools, r Request, sink ex
 		a.PNG = ""
 		return a, nil
 	}
-	info("$ " + raster.String())
+	info("$ " + raster.Display())
 	if err := run.Run(ctx, raster, sink); err != nil {
 		return a, fmt.Errorf("rasterize: %w", err)
 	}

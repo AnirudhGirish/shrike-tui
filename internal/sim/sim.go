@@ -75,12 +75,12 @@ func Run(ctx context.Context, r execx.Runner, o Options, sink execx.Sink) (*Resu
 		}
 	}
 	plan := Plan(o)
-	emit(execx.Info, "$ "+plan[0].String())
+	emit(execx.Info, "$ "+plan[0].Display())
 	if err := r.Run(ctx, plan[0], sink); err != nil {
 		return nil, fmt.Errorf("iverilog: %w", err)
 	}
 	res := &Result{Passed: true}
-	emit(execx.Info, "$ "+plan[1].String())
+	emit(execx.Info, "$ "+plan[1].Display())
 	err := r.Run(ctx, plan[1], func(l execx.Line) {
 		res.Output = append(res.Output, l.Text)
 		u := strings.ToUpper(l.Text)

@@ -12,8 +12,12 @@ import (
 
 // SLG47910V capacities.
 const (
-	CapLUT      = 1120
-	CapDFF      = 1120
+	// eda-placer counts 140 logic RBBs × 4 six-input LUTs (each splittable
+	// into two 5-input LUTs, hence the "1120 LUT" marketing figure) and
+	// 4 FFs per RBB. Utilization is reported against 560, matching the
+	// percentages in PNR_RESOURCE.log.
+	CapLUT      = 560
+	CapDFF      = 560
 	CapBRAMBits = 32 * 1024
 )
 

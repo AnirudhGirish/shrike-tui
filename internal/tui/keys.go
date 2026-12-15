@@ -52,8 +52,9 @@ func helpView(t tab, w, h int) string {
 }
 
 func padRight(s string, n int) string {
-	if len(s) >= n {
+	w := lipgloss.Width(s) // display width: "↑↓" is 2 cells but 6 bytes
+	if w >= n {
 		return s + " "
 	}
-	return s + strings.Repeat(" ", n-len(s))
+	return s + strings.Repeat(" ", n-w)
 }

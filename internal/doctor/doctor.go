@@ -5,6 +5,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -230,7 +231,7 @@ func Format(r Report) string {
 	if r.GoConfigure.Source != "" {
 		fmt.Fprintf(&b, "Go Configure: %s\n", r.GoConfigure.Source)
 	} else {
-		fmt.Fprintf(&b, "Go Configure: not found — download from %s\n              then set [goconfigure] root in %s\n", config.GoConfigureDownloadURL, cfgPath())
+		fmt.Fprintf(&b, "Go Configure: not found — download from %s\n              then set [goconfigure] root in %s\n", config.GoConfigureDownloadURL, Tilde(cfgPath()))
 	}
 	var group Group
 	for _, x := range r.Results {
@@ -240,7 +241,7 @@ func Format(r Report) string {
 		}
 		line := fmt.Sprintf("  %s %-26s", x.Status.Symbol(), x.Dep.Name)
 		if x.Path != "" {
-			line += " " + x.Path
+			line += " " + Tilde(x.Path)
 			if x.Version != "" {
 				line += "  (" + x.Version + ")"
 			}
@@ -270,6 +271,15 @@ func orNone(s string) string {
 		return "none"
 	}
 	return s
+}
+
+// Tilde shortens a path under the home directory to "~/…" for display.
+func Tilde(p string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || len(home) < 2 || !strings.HasPrefix(p, home+string(os.PathSeparator)) {
+		return p
+	}
+	return "~" + strings.TrimPrefix(p, home)
 }
 
 // InstallPlan returns the shell commands that would install every missing,

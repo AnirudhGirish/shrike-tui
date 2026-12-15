@@ -33,6 +33,7 @@ func (a *app) simCmd() *cobra.Command {
 	var tb, top string
 	var cols int
 	var noWave bool
+	var signals string
 	cmd := &cobra.Command{
 		Use:   "sim",
 		Short: "Compile and run the testbench with iverilog + vvp; print waveforms",
@@ -54,8 +55,12 @@ func (a *app) simCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("parse %s: %w", res.VCD, err)
 				}
+				sel, err := selectSignals(d, signals)
+				if err != nil {
+					return err
+				}
 				fmt.Fprintf(a.out, "\nwaveforms (%s, %s, end %d):\n", filepath.Base(res.VCD), d.Timescale, d.EndTime)
-				for _, l := range sim.Render(d, sim.RenderOptions{View: sim.FitView(d, cols), Cursor: -1}) {
+				for _, l := range sim.Render(d, sim.RenderOptions{View: sim.FitView(d, cols), Signals: sel, Cursor: -1}) {
 					fmt.Fprintln(a.out, l)
 				}
 			}
@@ -69,7 +74,24 @@ func (a *app) simCmd() *cobra.Command {
 	cmd.Flags().StringVar(&top, "top", "", "testbench top module")
 	cmd.Flags().IntVar(&cols, "cols", 80, "waveform width in columns")
 	cmd.Flags().BoolVar(&noWave, "no-wave", false, "do not print waveforms")
+	cmd.Flags().StringVar(&signals, "signals", "", "only show these signals (comma-separated, e.g. a,b,sum)")
 	return cmd
+}
+
+// selectSignals resolves a comma-separated signal list ("" = all).
+func selectSignals(d *sim.VCD, list string) ([]*sim.Signal, error) {
+	var sel []*sim.Signal
+	if list == "" {
+		return nil, nil
+	}
+	for _, n := range strings.Split(list, ",") {
+		s := d.Find(strings.TrimSpace(n))
+		if s == nil {
+			return nil, fmt.Errorf("signal %q not found", strings.TrimSpace(n))
+		}
+		sel = append(sel, s)
+	}
+	return sel, nil
 }
 
 func (a *app) waveCmd() *cobra.Command {
@@ -84,15 +106,9 @@ func (a *app) waveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var sel []*sim.Signal
-			if signals != "" {
-				for _, n := range strings.Split(signals, ",") {
-					s := d.Find(strings.TrimSpace(n))
-					if s == nil {
-						return fmt.Errorf("signal %q not found", n)
-					}
-					sel = append(sel, s)
-				}
+			sel, err := selectSignals(d, signals)
+			if err != nil {
+				return err
 			}
 			for _, l := range sim.Render(d, sim.RenderOptions{View: sim.FitView(d, cols), Signals: sel, Cursor: -1}) {
 				fmt.Fprintln(a.out, l)

@@ -197,7 +197,7 @@ func TestProjectLoadsAndModulesListed(t *testing.T) {
 
 func TestTabSwitching(t *testing.T) {
 	m, _, _ := newTestModel(t, "blink")
-	want := map[string]string{"2": "Schematic ·", "3": "no waveform yet", "4": "Serial ·", "5": "Board firmware wizard", "1": "Quick actions"}
+	want := map[string]string{"2": "Schematic ·", "3": "no waveform yet", "4": "Serial ·", "5": "Board firmware (", "1": "Quick actions"}
 	for _, k := range []string{"2", "3", "4", "5", "1"} {
 		m = update(t, m, key(k))
 		if !strings.Contains(plain(m.View()), want[k]) {

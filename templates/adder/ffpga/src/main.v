@@ -2,6 +2,7 @@
 // Inputs a/b/cin on GPIO0..2 (PIN_13..15), sum on the onboard LED
 // (GPIO16 / PIN_7), cout on GPIO17 (PIN_8). See io_map.pcf.
 
+`timescale 1ns/1ps
 (* top *) module adder_top (
   (* iopad_external_pin *) input  a,
   (* iopad_external_pin *) input  b,

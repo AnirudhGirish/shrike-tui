@@ -2,6 +2,7 @@
 // Board: {{BOARD}} (Renesas ForgeFPGA SLG47910V)
 // Signals must match io_map.pcf. Based on vicharak-in/shrike examples/led_blink.
 
+`timescale 1ns/1ps
 (* top *) module blink #(
   parameter integer HALF_PERIOD = 50_000_000  // 50 MHz osc -> 1 Hz toggle
 ) (

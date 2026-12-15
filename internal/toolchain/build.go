@@ -218,7 +218,7 @@ func (b *Builder) run(ctx context.Context, c execx.Cmd, screen []string, sink ex
 		return err
 	}
 	if sink != nil {
-		sink(execx.Line{Stream: execx.Info, Text: "$ " + c.String()})
+		sink(execx.Line{Stream: execx.Info, Text: "$ " + c.Display()})
 	}
 	err := b.Runner.Run(ctx, c, sink)
 	if err != nil && strings.Contains(err.Error(), "bad CPU type") {
