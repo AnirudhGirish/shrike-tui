@@ -60,3 +60,25 @@ func TestModulesOutsideProject(t *testing.T) {
 		t.Fatal("expected not-a-project error")
 	}
 }
+
+func TestSimWithoutIverilogIsGraceful(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := run(t, "-C", dir, "init", "a", "--template", "adder"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	_, err := run(t, "-C", filepath.Join(dir, "a"), "sim")
+	if err == nil || !strings.Contains(err.Error(), "iverilog") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestWaveCmd(t *testing.T) {
+	out, err := run(t, "wave", "../../testdata/counter.vcd", "--cols", "20", "--signals", "clk,count")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "clk") || !strings.Contains(out, "▔") || !strings.Contains(out, "count[8]") {
+		t.Fatal(out)
+	}
+}

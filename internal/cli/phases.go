@@ -2,5 +2,7 @@ package cli
 
 import "github.com/spf13/cobra"
 
-// addPhaseCommands registers commands implemented in later phases.
-func (a *app) addPhaseCommands(root *cobra.Command) {}
+// addPhaseCommands registers the simulation, schematic, build and board commands.
+func (a *app) addPhaseCommands(root *cobra.Command) {
+	root.AddCommand(a.simCmd(), a.waveCmd(), a.schematicCmd())
+}
