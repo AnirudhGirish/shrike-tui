@@ -67,6 +67,15 @@ All three Vicharak Shrike boards pair an MCU with the **Renesas ForgeFPGA SLG479
 
 > **Safety:** shrike only generates and flashes the **volatile SRAM** bitstream (`FPGA_bitstream_MCU.bin`), which the MCU loads into the FPGA at boot. It never programs the SLG47910V's one-time programmable (OTP) memory. No flag, config key or code path does that. Any file or argument that looks like OTP is rejected, and a unit test scans the source to keep it that way.
 
+## Tutorials
+
+New to FPGAs, or to Shrike? Start with the [tutorials](docs/tutorials/README.md):
+
+1. [Your first blink](docs/tutorials/01-first-blink.md): the whole loop from project to blinking LED
+2. [Simulating a full adder](docs/tutorials/02-simulating-a-full-adder.md): modules, testbenches, waveforms, schematics (no board needed)
+3. [The adder on real pins](docs/tutorials/03-adder-on-real-pins.md): `io_map.pcf`, wiring inputs and outputs
+4. [Talking to the board](docs/tutorials/04-talking-to-the-board.md): the MicroPython console and keeping designs across power-ups
+
 ## Install
 
 One command installs `shrike`, puts it on your `PATH` and runs `shrike setup` (macOS and Linux):
@@ -131,7 +140,7 @@ shrike                                                # or do all of it from the
 | `shrike schematic [-m MOD] [--mode rtl\|synth] [-o]` | Draw a schematic using Kitty, iTerm2, Sixel, chafa or text blocks. `-o` opens the SVG instead. |
 | `shrike build [--dry-run] [--skip-lint] [-j N]` | Run the full build flow and print LUT/DFF/BRAM gauges |
 | `shrike flash [--persist] [--port P] [--ota URL]` | Load the SRAM bitstream over USB, or over Wi-Fi on Shrike-Fi |
-| `shrike monitor [--port P] [--baud N]` | Open a serial console |
+| `shrike monitor [--stop] [--port P] [--baud N]` | Open a serial console. `--stop` interrupts a running program (such as `main.py`) to reach the `>>>` prompt. |
 | `shrike ports` | List detected boards, their USB roles and any bootloader drives |
 | `shrike firmware [--board B] [--file F] [--probe]` | Install Vicharak MicroPython from the latest GitHub release |
 | `shrike ota-receiver [-o FILE]` | Write the Shrike-Fi Wi-Fi OTA receiver script |

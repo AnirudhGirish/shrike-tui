@@ -199,6 +199,7 @@ func (a *app) portsCmd() *cobra.Command {
 func (a *app) monitorCmd() *cobra.Command {
 	var port string
 	var baud int
+	var stop bool
 	cmd := &cobra.Command{
 		Use:   "monitor",
 		Short: "Open a serial console (type lines to send; Ctrl+C to exit)",
@@ -231,6 +232,21 @@ func (a *app) monitorCmd() *cobra.Command {
 			}
 			defer c.Close()
 			fmt.Fprintf(a.errOut, "connected to %s @ %d baud — Ctrl+C to exit\n", port, baud)
+			if stop {
+				// Ctrl+C twice: stop a running program (e.g. a main.py loop) and
+				// leave MicroPython at its >>> prompt.
+				for i := 0; i < 2; i++ {
+					if err := c.Interrupt(); err != nil {
+						return err
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+				if err := c.SendLine(""); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintln(a.errOut, "no >>> prompt? a program is running on the board: reconnect with --stop")
+			}
 			go func() {
 				sc := bufio.NewScanner(a.in)
 				for sc.Scan() {
@@ -257,6 +273,7 @@ func (a *app) monitorCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&port, "port", "p", "", "serial port (default: auto-detect)")
 	cmd.Flags().IntVar(&baud, "baud", 0, "baud rate (default 115200)")
+	cmd.Flags().BoolVar(&stop, "stop", false, "interrupt the program running on the board (e.g. main.py) to get the >>> prompt")
 	return cmd
 }
 
