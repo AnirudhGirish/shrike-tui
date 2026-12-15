@@ -239,7 +239,7 @@ Shrike-Fi has two USB-C ports. shrike tells the ESP32-S3's native USB Serial/JTA
 
 **Verified end to end** on macOS (Apple Silicon) with Go Configure Software Hub and a Shrike Lite:
 
-- `setup`, `doctor`, `init`, `sim`, `schematic`, `build`, `flash` over USB, and `monitor`. A blink design was built, flashed and seen running on the board.
+- `setup`, `doctor`, `init`, `sim`, `schematic`, `build`, `flash` over USB, and `monitor` (including `--stop`). A blink design was built, flashed and seen running on the board.
 - Go Configure discovery at `/Applications/Go Configure Software Hub.app`, including setting `VERILATOR_ROOT` for its bundled verilator.
 - eda-placer's real `PNR_RESOURCE.log` and `PNR_TIMING.log` formats (captured in `testdata/eflx/`). The SLG47910V has 140 logic RBBs, giving 560 LUTs and 560 FFs.
 - The `FPGA_bitstream_MCU.bin` layout: 11,602 words, with the header at word 320.
@@ -249,6 +249,11 @@ Shrike-Fi has two USB-C ports. shrike tells the ESP32-S3's native USB Serial/JTA
 - Linux and Windows Go Configure installs. Discovery searches recursively, so the exact sub-path doesn't matter.
 - Shrike-Fi: which USB-C port exposes the MicroPython REPL, and Wi-Fi OTA flashing.
 - Shrike RP2350.
+- The input pins and second output used in [tutorial 3](docs/tutorials/03-adder-on-real-pins.md) (GPIO0–2 and GPIO17). The onboard LED output is verified.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 
