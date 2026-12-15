@@ -218,3 +218,7 @@ go test -race ./...     # runs without boards or Go Configure: every adapter has
 | `internal/tui` | Bubble Tea UI. It calls only the packages above, always through `tea.Cmd`s. |
 
 Contributions to the Vicharak Shrike community are welcome. Please keep the core free of UI code, keep `go test -race ./...` passing without hardware, and never add an OTP code path.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Code ported from trholding/shrike-gen keeps its own MIT notice in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Renesas Go Configure is proprietary and is not included.
