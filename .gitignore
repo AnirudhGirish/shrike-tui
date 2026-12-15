@@ -3,3 +3,4 @@
 *.vcd
 sim_build/
 ffpga/build/
+!testdata/**/*.vcd

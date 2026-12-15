@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -106,6 +107,9 @@ func TestSetupGoConfigurePathPrompt(t *testing.T) {
 	isInteractive = func(io.Reader) bool { return true }
 	gc := t.TempDir()
 	for _, f := range []string{"yosys/v59/yosys", "eda-placer/v23/eda-placer", "verilator/bin/verilator_bin"} {
+		if runtime.GOOS == "windows" {
+			f += ".exe"
+		}
 		p := filepath.Join(gc, f)
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755)
