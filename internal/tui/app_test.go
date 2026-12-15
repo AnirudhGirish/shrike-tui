@@ -60,6 +60,11 @@ func (f *fakePort) SetReadTimeout(time.Duration) error { return nil }
 func newTestModel(t *testing.T, template string) (Model, *execx.Fake, *fakePort) {
 	t.Helper()
 	t.Setenv("SHRIKE_CONFIG_DIR", t.TempDir())
+	// hermetic: never pick up tools installed on the developer's machine
+	origLP, origDirs := execx.LookPath, tools.UserBinDirs
+	execx.LookPath = func(string) (string, error) { return "", os.ErrNotExist }
+	tools.UserBinDirs = func() []string { return nil }
+	t.Cleanup(func() { execx.LookPath, tools.UserBinDirs = origLP, origDirs })
 	dir := t.TempDir()
 	if template != "" {
 		p, err := project.Init(project.InitOptions{Name: "demo", Dir: dir, Board: "shrike-lite", Template: template})

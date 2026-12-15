@@ -26,7 +26,7 @@ make install        # or: go install ./cmd/shrike
 | Purpose | Tools | Notes |
 |---|---|---|
 | Synthesis and place & route | Renesas **Go Configure Software Hub** (`yosys`, `verilator`, `eda-placer`) | Proprietary, so not bundled. [Download it from Renesas](https://www.renesas.com/software-tool/go-configure-software-hub), then point shrike at it with `shrike doctor --goconfigure <dir>`. |
-| Simulation | `iverilog`, `vvp` | Optional external viewer: `gtkwave` or `surfer`. |
+| Simulation | `iverilog`, `vvp` | Optional external viewer: `surfer` (`brew install surfer`) or `gtkwave`. |
 | Schematics | `yosys`, `netlistsvg`, `resvg` (or `rsvg-convert`), `chafa` | `chafa` is optional because a pure-Go renderer is built in. |
 | Flashing | `mpremote`, plus `esptool` for Shrike-Fi firmware | |
 

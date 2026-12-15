@@ -19,6 +19,7 @@ func fakeDoctor(have map[string]string, goos string) *Doctor {
 		return "", errors.New("not found")
 	}
 	execx.LookPath = lp
+	tools.UserBinDirs = func() []string { return nil }
 	r := &tools.Resolver{Cfg: config.Default()}
 	return &Doctor{
 		Resolver: r,
@@ -31,8 +32,8 @@ func fakeDoctor(have map[string]string, goos string) *Doctor {
 }
 
 func TestDoctorStatuses(t *testing.T) {
-	orig := execx.LookPath
-	defer func() { execx.LookPath = orig }()
+	orig, origDirs := execx.LookPath, tools.UserBinDirs
+	defer func() { execx.LookPath, tools.UserBinDirs = orig, origDirs }()
 	d := fakeDoctor(map[string]string{
 		"iverilog": "/bin/iverilog", "vvp": "/bin/vvp", "yosys": "/bin/yosys", "brew": "/bin/brew", "npm": "/bin/npm",
 	}, "darwin")

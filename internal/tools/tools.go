@@ -3,7 +3,10 @@
 package tools
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
+	"sort"
 
 	"github.com/vicharak-in/shrike-tui/internal/config"
 	"github.com/vicharak-in/shrike-tui/internal/execx"
@@ -38,6 +41,43 @@ func (r *Resolver) Path(name string) string {
 	}
 	if p, err := execx.LookPath(name); err == nil {
 		return p
+	}
+	return findInUserDirs(name)
+}
+
+// UserBinDirs are per-user install locations that are often missing from
+// $PATH: `pip install --user` (macOS: ~/Library/Python/X.Y/bin, Linux:
+// ~/.local/bin), pipx, cargo and `go install`. Overridable in tests.
+var UserBinDirs = func() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	var dirs []string
+	if runtime.GOOS == "darwin" {
+		py, _ := filepath.Glob(filepath.Join(home, "Library", "Python", "*", "bin"))
+		sort.Sort(sort.Reverse(sort.StringSlice(py))) // newest Python first
+		dirs = append(dirs, py...)
+	}
+	if runtime.GOOS == "windows" {
+		py, _ := filepath.Glob(filepath.Join(os.Getenv("APPDATA"), "Python", "*", "Scripts"))
+		dirs = append(dirs, py...)
+	}
+	return append(dirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, ".cargo", "bin"), filepath.Join(home, "go", "bin"))
+}
+
+func findInUserDirs(name string) string {
+	exts := []string{""}
+	if runtime.GOOS == "windows" {
+		exts = []string{".exe", ".bat", ".cmd", ""}
+	}
+	for _, d := range UserBinDirs() {
+		for _, e := range exts {
+			p := filepath.Join(d, name+e)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && (runtime.GOOS == "windows" || st.Mode()&0o111 != 0) {
+				return p
+			}
+		}
 	}
 	return ""
 }

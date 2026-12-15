@@ -141,6 +141,10 @@ func Render(d *VCD, o RenderOptions) []string {
 
 func displayName(s *Signal) string {
 	n := baseName(s.Name)
+	// prefix nested signals with their instance (tb_main.dut.ha0.a → ha0.a)
+	if i := strings.LastIndexByte(s.Scope, '.'); i >= 0 {
+		n = s.Scope[i+1:] + "." + n
+	}
 	if s.Width > 1 {
 		n += fmt.Sprintf("[%d]", s.Width)
 	}
