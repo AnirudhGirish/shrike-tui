@@ -1,0 +1,1135 @@
+// Package tui is the Bubble Tea front-end. It never runs subprocesses, parses
+// files or touches serial ports inside View() or synchronously inside
+// Update(): all work happens in tea.Cmds that call the same internal packages
+// as the CLI, streaming output back as messages.
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/vicharak-in/shrike-tui/internal/boards"
+	"github.com/vicharak-in/shrike-tui/internal/config"
+	"github.com/vicharak-in/shrike-tui/internal/doctor"
+	"github.com/vicharak-in/shrike-tui/internal/execx"
+	"github.com/vicharak-in/shrike-tui/internal/project"
+	"github.com/vicharak-in/shrike-tui/internal/schematic"
+	"github.com/vicharak-in/shrike-tui/internal/serial"
+	"github.com/vicharak-in/shrike-tui/internal/sim"
+	"github.com/vicharak-in/shrike-tui/internal/toolchain"
+	"github.com/vicharak-in/shrike-tui/internal/tools"
+	"github.com/vicharak-in/shrike-tui/internal/tui/panes"
+	"github.com/vicharak-in/shrike-tui/internal/tui/theme"
+	"github.com/vicharak-in/shrike-tui/internal/workflow"
+)
+
+type tab int
+
+const (
+	tabWorkspace tab = iota
+	tabSchematic
+	tabWaves
+	tabSerial
+	tabDoctor
+)
+
+var tabNames = []string{"Workspace", "Schematic", "Waveforms", "Serial", "Doctor"}
+
+// Deps are the side-effecting collaborators (fakes in tests).
+type Deps struct {
+	Cfg        config.Config
+	Dir        string
+	Runner     execx.Runner
+	Resolver   *tools.Resolver
+	SerialOpen serial.Opener
+	ListPorts  func() ([]boards.Port, error)
+	Doctor     func(ctx context.Context) doctor.Report
+	Env        func(string) string
+	PortPoll   time.Duration // 0 disables polling
+}
+
+// DefaultDeps wires real implementations.
+func DefaultDeps(cfg config.Config, dir string) Deps {
+	return Deps{
+		Cfg: cfg, Dir: dir, Runner: execx.OS{}, Resolver: tools.New(cfg),
+		SerialOpen: serial.OSOpener, ListPorts: boards.Detect,
+		Doctor: func(ctx context.Context) doctor.Report { return doctor.New(cfg).Run(ctx) },
+		Env:    os.Getenv, PortPoll: 3 * time.Second,
+	}
+}
+
+// ---- messages ----
+
+type projectMsg struct {
+	p     *project.Project
+	files []string
+	mods  []project.Module
+	util  toolchain.Utilization
+	err   error
+}
+
+type jobLineMsg struct {
+	id   int
+	line execx.Line
+}
+
+type jobDoneMsg struct {
+	id     int
+	kind   string
+	result any
+	err    error
+}
+
+type doctorMsg struct{ rep doctor.Report }
+type portsMsg struct{ ports []boards.Port }
+type pollMsg struct{}
+type editorDoneMsg struct{ err error }
+type imageMsg struct {
+	img  string
+	w, h int
+	err  error
+}
+type serialOpenedMsg struct {
+	c   *serial.Client
+	err error
+}
+type serialEventMsg struct {
+	c *serial.Client
+	e serial.Event
+}
+type serialClosedMsg struct{ c *serial.Client }
+type cfgSavedMsg struct{ err error }
+type probeMsg struct {
+	ok  bool
+	err error
+}
+
+type job struct {
+	ch      <-chan tea.Msg
+	id      int
+	kind    string
+	cancel  context.CancelFunc
+	started time.Time
+}
+
+// Model is the root Bubble Tea model.
+type Model struct {
+	deps    Deps
+	ctx     context.Context
+	cancel  context.CancelFunc
+	w, h    int
+	tab     tab
+	help    bool
+	focus   int // per-tab focus index
+	proj    *project.Project
+	projErr error
+	files   panes.Files
+	logs    panes.Logs
+	simOut  panes.Logs
+	waves   panes.Waves
+	sch     panes.Schematic
+	ser     panes.Serial
+	serC    *serial.Client
+	doc     panes.Doctor
+	util    toolchain.Utilization
+	ports   []boards.Port
+	persist bool
+	job     *job
+	nextID  int
+	quiting bool
+}
+
+// New builds the root model.
+func New(d Deps) Model {
+	ctx, cancel := context.WithCancel(context.Background())
+	m := Model{deps: d, ctx: ctx, cancel: cancel, ser: panes.NewSerial(d.Cfg.Board.Baud), doc: panes.NewDoctor(), persist: d.Cfg.Board.Persist}
+	m.sch.Mode = schematic.RTL
+	m.sch.Theme = schematic.Theme(d.Cfg.Schematic.Theme)
+	m.sch.Zoom = d.Cfg.Schematic.Zoom
+	if m.sch.Zoom == 0 {
+		m.sch.Zoom = 2
+	}
+	return m
+}
+
+// Run starts the TUI.
+func Run(ctx context.Context, cfg config.Config, dir string) error {
+	m := New(DefaultDeps(cfg, dir))
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
+	final, err := p.Run()
+	if fm, ok := final.(Model); ok {
+		fm.shutdown()
+	}
+	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// Init loads the project, runs doctor and polls ports.
+func (m Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{m.loadProject(), m.runDoctor(), m.pollPorts()}
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) shutdown() {
+	if m.job != nil {
+		m.job.cancel()
+	}
+	if m.serC != nil {
+		m.serC.Close()
+		m.serC = nil
+	}
+	m.cancel()
+}
+
+// ---- commands ----
+
+func (m Model) loadProject() tea.Cmd {
+	dir := m.deps.Dir
+	return func() tea.Msg {
+		p, err := project.Find(dir)
+		if err != nil {
+			return projectMsg{err: err}
+		}
+		files, _ := p.Files()
+		mods, err := p.Modules()
+		return projectMsg{p: p, files: files, mods: mods, util: workflow.LastUtilization(p), err: err}
+	}
+}
+
+func (m Model) runDoctor() tea.Cmd {
+	if m.deps.Doctor == nil {
+		return nil
+	}
+	ctx, f := m.ctx, m.deps.Doctor
+	return func() tea.Msg { return doctorMsg{f(ctx)} }
+}
+
+func (m Model) pollPorts() tea.Cmd {
+	if m.deps.ListPorts == nil {
+		return nil
+	}
+	list := m.deps.ListPorts
+	return func() tea.Msg {
+		ps, _ := list()
+		return portsMsg{ps}
+	}
+}
+
+func listen(ch <-chan tea.Msg) tea.Cmd {
+	return func() tea.Msg {
+		msg, ok := <-ch
+		if !ok {
+			return nil
+		}
+		return msg
+	}
+}
+
+// startJob runs fn in the background, streaming lines; one job at a time.
+func (m *Model) startJob(kind string, fn func(ctx context.Context, sink execx.Sink) (any, error)) tea.Cmd {
+	if m.job != nil {
+		m.logs.Info(fmt.Sprintf("busy: %s is running (x to cancel)", m.job.kind))
+		return nil
+	}
+	m.nextID++
+	id := m.nextID
+	ctx, cancel := context.WithCancel(m.ctx)
+	ch := make(chan tea.Msg, 512)
+	m.job = &job{ch: ch, id: id, kind: kind, cancel: cancel, started: time.Now()}
+	go func() {
+		defer close(ch)
+		sink := func(l execx.Line) {
+			select {
+			case ch <- jobLineMsg{id, l}:
+			case <-ctx.Done():
+			}
+		}
+		res, err := fn(ctx, sink)
+		if ctx.Err() != nil && err != nil {
+			err = context.Canceled
+		}
+		ch <- jobDoneMsg{id: id, kind: kind, result: res, err: err}
+	}()
+	return listen(ch)
+}
+
+func (m *Model) needProject() bool {
+	if m.proj == nil {
+		m.logs.Error("no shrike project here — run `shrike init <name> --board shrike-lite` first")
+		m.tab = tabWorkspace
+		return false
+	}
+	return true
+}
+
+func (m *Model) simulate() tea.Cmd {
+	if !m.needProject() {
+		return nil
+	}
+	opts, err := workflow.SimOptions(m.proj, m.deps.Resolver, "", "")
+	if err != nil {
+		m.logs.Error(err.Error())
+		return nil
+	}
+	m.simOut.Clear()
+	run := m.deps.Runner
+	return m.startJob("simulation", func(ctx context.Context, sink execx.Sink) (any, error) {
+		res, err := sim.Run(ctx, run, opts, sink)
+		if err != nil {
+			return res, err
+		}
+		if res.VCD == "" {
+			return res, nil
+		}
+		d, err := sim.LoadVCD(res.VCD)
+		if err != nil {
+			return res, fmt.Errorf("parse %s: %w", filepath.Base(res.VCD), err)
+		}
+		return simResult{res, d}, nil
+	})
+}
+
+type simResult struct {
+	res *sim.Result
+	vcd *sim.VCD
+}
+
+func (m *Model) build() tea.Cmd {
+	if !m.needProject() {
+		return nil
+	}
+	tp, tt, err := workflow.BuildInputs(m.proj, m.deps.Resolver)
+	if err != nil {
+		m.logs.Error(err.Error())
+		return nil
+	}
+	run := m.deps.Runner
+	return m.startJob("build", func(ctx context.Context, sink execx.Sink) (any, error) {
+		b := &toolchain.Builder{Runner: run, Tools: tt, OnStage: func(e toolchain.Event) {
+			if !e.Done {
+				sink(execx.Line{Stream: execx.Info, Text: "==> " + e.Stage})
+			}
+		}}
+		return b.Build(ctx, tp, toolchain.Options{}, sink)
+	})
+}
+
+func (m *Model) flash() tea.Cmd {
+	if !m.needProject() {
+		return nil
+	}
+	ad, err := boards.New(m.proj.Manifest.Board, m.deps.Runner, workflow.BoardTools(m.deps.Resolver))
+	if err != nil {
+		m.logs.Error(err.Error())
+		return nil
+	}
+	req := boards.FlashRequest{Bitstream: workflow.BitstreamPath(m.proj), Persist: m.persist}
+	pick, warn := boards.PickPort(m.ports, ad.Info().ID, m.deps.Cfg.Board.Port)
+	if warn != "" {
+		m.logs.Append(execx.Line{Stream: execx.Stderr, Text: "warning: " + warn})
+	}
+	req.Port = pick.Name
+	if m.serC != nil && m.ser.Port == req.Port {
+		m.logs.Info("closing serial monitor so mpremote can use " + req.Port)
+		m.serC.Close()
+		m.serC = nil
+		m.ser.Connected = false
+	}
+	return m.startJob("flash", func(ctx context.Context, sink execx.Sink) (any, error) {
+		return nil, ad.Flash(ctx, req, sink)
+	})
+}
+
+func (m *Model) drawSchematic(force bool) tea.Cmd {
+	if !m.needProject() {
+		return nil
+	}
+	mod := m.files.SelectedModule()
+	if mod == "" {
+		m.logs.Error("no module selected")
+		return nil
+	}
+	srcs, err := m.proj.SourceFiles()
+	if err != nil {
+		m.logs.Error(err.Error())
+		return nil
+	}
+	req := schematic.Request{Sources: srcs, Module: mod, Mode: m.sch.Mode, Theme: m.sch.Theme, Zoom: m.sch.Zoom, OutDir: workflow.SchematicDir(m.proj)}
+	t := workflow.SchematicTools(m.deps.Resolver)
+	run := m.deps.Runner
+	m.sch.Module, m.sch.Busy, m.sch.Status = mod, true, ""
+	return m.startJob("schematic", func(ctx context.Context, sink execx.Sink) (any, error) {
+		if force {
+			if key, err := schematic.Key(req); err == nil {
+				a := schematic.Paths(req, key)
+				os.Remove(a.StyledSVG)
+				os.Remove(a.PNG)
+			}
+		}
+		return schematic.Generate(ctx, run, t, req, sink)
+	})
+}
+
+func (m Model) schematicArea() (int, int) {
+	return max(10, m.w-30-2), max(3, m.bodyH()-2)
+}
+
+func (m Model) renderImage() tea.Cmd {
+	if m.sch.Art.PNG == "" {
+		return nil
+	}
+	w, h := m.schematicArea()
+	png := m.sch.Art.PNG
+	chafa := m.deps.Resolver.Path("chafa")
+	proto := schematic.ProtoBlocks
+	if p, _ := schematic.ParseProtocol(m.deps.Cfg.Schematic.Protocol); p == schematic.ProtoChafa || (p == "" && chafa != "") {
+		proto = schematic.ProtoChafa
+	}
+	// Graphics protocols (kitty/iterm2/sixel) cannot live inside a
+	// cell-based layout; the TUI always uses text renderers. `o` opens the
+	// vector SVG and `shrike schematic` prints native terminal graphics.
+	r := schematic.Renderer{Protocol: proto, Chafa: chafa, Runner: m.deps.Runner}
+	ctx := m.ctx
+	return func() tea.Msg {
+		img, err := r.Render(ctx, png, w, h)
+		return imageMsg{img: img, w: w, h: h, err: err}
+	}
+}
+
+func (m *Model) openSVG() tea.Cmd {
+	if m.sch.Art.StyledSVG == "" {
+		m.logs.Info("no schematic yet — press d first")
+		return nil
+	}
+	c := schematic.OpenCmd(m.sch.Art.StyledSVG)
+	run := m.deps.Runner
+	return func() tea.Msg {
+		err := run.Run(context.Background(), c, nil)
+		if err != nil {
+			return jobLineMsg{id: -1, line: execx.Line{Stream: execx.Stderr, Text: "open: " + err.Error()}}
+		}
+		return nil
+	}
+}
+
+func (m *Model) openVCD() tea.Cmd {
+	if m.waves.Path == "" {
+		return nil
+	}
+	c, ok := sim.ExternalViewer(execx.LookPath, m.waves.Path)
+	if !ok {
+		m.logs.Info("install GTKWave or Surfer to open .vcd files externally")
+		return nil
+	}
+	run := m.deps.Runner
+	return func() tea.Msg {
+		go run.Run(context.Background(), c, nil)
+		return nil
+	}
+}
+
+func editorCommand(cfg config.Config, env func(string) string, file string) *exec.Cmd {
+	ed := cfg.Editor
+	for _, k := range []string{"VISUAL", "EDITOR"} {
+		if ed == "" {
+			ed = env(k)
+		}
+	}
+	if ed == "" {
+		ed = "vi"
+		if runtime.GOOS == "windows" {
+			ed = "notepad"
+		}
+	}
+	parts := strings.Fields(ed)
+	if parts[0] == "code" || strings.HasSuffix(parts[0], "/code") {
+		hasWait := false
+		for _, p := range parts {
+			hasWait = hasWait || p == "--wait" || p == "-w"
+		}
+		if !hasWait {
+			parts = append(parts, "--wait")
+		}
+	}
+	return exec.Command(parts[0], append(parts[1:], file)...)
+}
+
+func (m *Model) edit() tea.Cmd {
+	if !m.needProject() {
+		return nil
+	}
+	rel := m.files.SelectedFile()
+	file := filepath.Join(m.proj.Dir, rel)
+	if m.tab == tabSchematic || (m.tab == tabWorkspace && m.files.Focus == 1) {
+		if f := m.files.SelectedModuleFile(); f != "" {
+			file = f
+		}
+	}
+	if rel == "" && file == m.proj.Dir {
+		return nil
+	}
+	env := m.deps.Env
+	if env == nil {
+		env = os.Getenv
+	}
+	return tea.ExecProcess(editorCommand(m.deps.Cfg, env, file), func(err error) tea.Msg { return editorDoneMsg{err} })
+}
+
+func (m *Model) toggleSerial() tea.Cmd {
+	if m.serC != nil {
+		m.serC.Close()
+		m.serC = nil
+		m.ser.Connected = false
+		m.ser.Status = "disconnected"
+		return nil
+	}
+	board := m.deps.Cfg.Board.Default
+	if m.proj != nil {
+		board = m.proj.Manifest.Board
+	}
+	b, err := boards.Get(board)
+	if err != nil {
+		m.ser.Status = err.Error()
+		return nil
+	}
+	pick, warn := boards.PickPort(m.ports, b.ID, m.deps.Cfg.Board.Port)
+	if pick.Name == "" {
+		m.ser.Status = warn
+		return nil
+	}
+	m.ser.Port, m.ser.Status = pick.Name, "connecting…"
+	open, baud, ctx := m.deps.SerialOpen, m.ser.Baud(), m.ctx
+	return func() tea.Msg {
+		c, err := serial.Open(ctx, open, pick.Name, baud)
+		return serialOpenedMsg{c, err}
+	}
+}
+
+func listenSerial(c *serial.Client) tea.Cmd {
+	return func() tea.Msg {
+		e, ok := <-c.Events()
+		if !ok {
+			return serialClosedMsg{c}
+		}
+		return serialEventMsg{c, e}
+	}
+}
+
+func (m *Model) installFirmware() tea.Cmd {
+	board := m.deps.Cfg.Board.Default
+	if m.proj != nil {
+		board = m.proj.Manifest.Board
+	}
+	ad, err := boards.New(board, m.deps.Runner, workflow.BoardTools(m.deps.Resolver))
+	if err != nil {
+		m.doc.Msg = theme.Bad.Render(err.Error())
+		return nil
+	}
+	port := ""
+	if p, _ := boards.PickPort(m.ports, ad.Info().ID, m.deps.Cfg.Board.Port); p.Name != "" {
+		port = p.Name
+	}
+	m.tab = tabWorkspace
+	return m.startJob("firmware", func(ctx context.Context, sink execx.Sink) (any, error) {
+		client := &http.Client{Timeout: 5 * time.Minute}
+		sink(execx.Line{Stream: execx.Info, Text: "fetching " + boards.ReleasesURL})
+		rel, err := boards.FetchRelease(ctx, client, boards.ReleasesURL)
+		if err != nil {
+			return nil, err
+		}
+		asset, err := rel.FirmwareAsset(ad.Info())
+		if err != nil {
+			return nil, err
+		}
+		cache, err := config.CacheDir()
+		if err != nil {
+			return nil, err
+		}
+		sink(execx.Line{Stream: execx.Info, Text: "downloading " + asset.Name + " (" + rel.Tag + ")"})
+		file, err := boards.Download(ctx, client, asset, filepath.Join(cache, "firmware", rel.Tag))
+		if err != nil {
+			return nil, err
+		}
+		return nil, ad.InstallFirmware(ctx, file, port, sink)
+	})
+}
+
+func (m *Model) probeBoard() tea.Cmd {
+	board := m.deps.Cfg.Board.Default
+	if m.proj != nil {
+		board = m.proj.Manifest.Board
+	}
+	ad, err := boards.New(board, m.deps.Runner, workflow.BoardTools(m.deps.Resolver))
+	if err != nil {
+		return nil
+	}
+	pick, _ := boards.PickPort(m.ports, ad.Info().ID, m.deps.Cfg.Board.Port)
+	ctx := m.ctx
+	m.doc.Msg = theme.Label.Render("probing…")
+	return func() tea.Msg {
+		ok, err := ad.Probe(ctx, pick.Name)
+		return probeMsg{ok, err}
+	}
+}
+
+func (m *Model) saveGoConfigure(path string) tea.Cmd {
+	cfg := m.deps.Cfg
+	return func() tea.Msg {
+		found := config.ProbeRoot(path)
+		if found.Yosys == "" && found.EDAPlacer == "" {
+			return cfgSavedMsg{fmt.Errorf("no Go Configure binaries found under %s", path)}
+		}
+		cfg.GoConfigure.Root = path
+		return cfgSavedMsg{cfg.Save()}
+	}
+}
+
+// ---- update ----
+
+// Update implements tea.Model.
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.w, m.h = msg.Width, msg.Height
+		if m.sch.Art.PNG != "" {
+			return m, m.renderImage()
+		}
+		return m, nil
+
+	case projectMsg:
+		m.projErr = msg.err
+		if msg.p != nil {
+			m.proj = msg.p
+			m.files.Set(msg.files, msg.mods, msg.p.Manifest.Top)
+			if msg.util.Known() && !m.util.Known() {
+				m.util = msg.util
+			}
+		} else if msg.err != nil && m.logs.Len() == 0 {
+			m.logs.Info("no shrike.toml found in " + m.deps.Dir + " — run `shrike init <name>` to create a project")
+		}
+		return m, nil
+
+	case doctorMsg:
+		r := msg.rep
+		m.doc.Report, m.doc.Running = &r, false
+		return m, nil
+
+	case portsMsg:
+		m.ports = msg.ports
+		if m.deps.PortPoll > 0 {
+			return m, tea.Tick(m.deps.PortPoll, func(time.Time) tea.Msg { return pollMsg{} })
+		}
+		return m, nil
+
+	case pollMsg:
+		return m, m.pollPorts()
+
+	case jobLineMsg:
+		target := &m.logs
+		if m.job != nil && m.job.id == msg.id && m.job.kind == "simulation" && msg.line.Stream == execx.Stdout {
+			target = &m.simOut
+		}
+		target.Append(msg.line)
+		if m.job != nil && m.job.id == msg.id {
+			return m, listen(m.job.ch) // keep draining this job's stream
+		}
+		return m, nil
+
+	case jobDoneMsg:
+		return m.finishJob(msg)
+
+	case imageMsg:
+		if msg.err != nil {
+			m.sch.Status = theme.Bad.Render(msg.err.Error())
+		} else {
+			m.sch.Image, m.sch.ImgW, m.sch.ImgH = msg.img, msg.w, msg.h
+		}
+		return m, nil
+
+	case editorDoneMsg:
+		if msg.err != nil {
+			m.logs.Error("editor: " + msg.err.Error())
+		}
+		cmds := []tea.Cmd{m.loadProject()}
+		if m.tab == tabSchematic && m.sch.Art.StyledSVG != "" {
+			cmds = append(cmds, func() tea.Msg { return redrawMsg{} })
+		}
+		return m, tea.Batch(cmds...)
+
+	case redrawMsg:
+		return m, m.drawSchematic(false)
+
+	case serialOpenedMsg:
+		if msg.err != nil {
+			m.ser.Status = theme.Bad.Render("open failed: " + msg.err.Error())
+			return m, nil
+		}
+		m.serC, m.ser.Connected, m.ser.Status = msg.c, true, ""
+		return m, listenSerial(msg.c)
+
+	case serialEventMsg:
+		if msg.c != m.serC {
+			return m, nil
+		}
+		if msg.e.Err != nil {
+			m.ser.Status = theme.Bad.Render("serial error: " + msg.e.Err.Error())
+		} else {
+			m.ser.Add(msg.e.Line)
+		}
+		return m, listenSerial(msg.c)
+
+	case serialClosedMsg:
+		if msg.c == m.serC {
+			m.serC, m.ser.Connected = nil, false
+		}
+		return m, nil
+
+	case cfgSavedMsg:
+		if msg.err != nil {
+			m.doc.Msg = theme.Bad.Render(msg.err.Error())
+			return m, nil
+		}
+		m.doc.Msg = theme.Good.Render("saved Go Configure path; re-checking…")
+		cfg, _ := config.Load()
+		m.deps.Cfg = cfg
+		m.deps.Resolver = tools.New(cfg)
+		m.deps.Doctor = func(ctx context.Context) doctor.Report { return doctor.New(cfg).Run(ctx) }
+		m.doc.Running = true
+		return m, m.runDoctor()
+
+	case probeMsg:
+		switch {
+		case msg.err != nil:
+			m.doc.Msg = theme.Bad.Render("probe failed: " + msg.err.Error())
+		case msg.ok:
+			m.doc.Msg = theme.Good.Render("✓ MicroPython + shrike module present — ready to flash")
+		default:
+			m.doc.Msg = theme.Warn.Render("MicroPython answered but `import shrike` failed — install firmware (w)")
+		}
+		return m, nil
+
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+	}
+	return m, nil
+}
+
+type redrawMsg struct{}
+
+func (m Model) finishJob(msg jobDoneMsg) (tea.Model, tea.Cmd) {
+	if m.job == nil || m.job.id != msg.id {
+		return m, nil
+	}
+	elapsed := time.Since(m.job.started).Round(100 * time.Millisecond)
+	m.job = nil
+	var cmd tea.Cmd
+	if errors.Is(msg.err, context.Canceled) {
+		m.logs.Info(fmt.Sprintf("%s cancelled", msg.kind))
+		if msg.kind == "schematic" {
+			m.sch.Busy = false
+		}
+		return m, nil
+	}
+	switch msg.kind {
+	case "simulation":
+		if sr, ok := msg.result.(simResult); ok {
+			m.waves.Load(sr.res.VCD, sr.vcd)
+			if !sr.res.Passed {
+				msg.err = errors.New("testbench reported FAIL/ERROR")
+			}
+			if msg.err == nil {
+				m.tab = tabWaves
+			}
+		}
+	case "build":
+		if r, ok := msg.result.(*toolchain.Result); ok && r != nil && r.Utilization.Known() {
+			m.util = r.Utilization
+		}
+	case "schematic":
+		m.sch.Busy = false
+		if a, ok := msg.result.(schematic.Artifacts); ok && msg.err == nil {
+			m.sch.Art, m.sch.Image = a, ""
+			if a.PNG == "" {
+				m.sch.Status = theme.Warn.Render("SVG generated but no rasterizer (resvg/rsvg-convert) found — press o to view it\n" + a.StyledSVG)
+			}
+			cmd = m.renderImage()
+		} else if msg.err != nil {
+			m.sch.Status = theme.Bad.Render(msg.err.Error())
+		}
+	case "flash":
+		if msg.err == nil {
+			cmd = m.pollPorts()
+		}
+	}
+	if msg.err != nil {
+		m.logs.Error(fmt.Sprintf("%s failed after %s: %v", msg.kind, elapsed, msg.err))
+	} else {
+		m.logs.Append(execx.Line{Stream: execx.Stdout, Text: fmt.Sprintf("✓ %s done in %s", msg.kind, elapsed)})
+	}
+	return m, cmd
+}
+
+func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := k.String()
+
+	// modal inputs first
+	if m.tab == tabSerial && m.ser.Input.Focused() {
+		switch key {
+		case "esc":
+			m.ser.Input.Blur()
+			return m, nil
+		case "ctrl+c":
+			if m.serC != nil {
+				m.serC.Interrupt()
+			}
+			return m, nil
+		case "enter":
+			if m.serC != nil {
+				if err := m.serC.SendLine(m.ser.Input.Value()); err != nil {
+					m.ser.Status = theme.Bad.Render(err.Error())
+				}
+			} else {
+				m.ser.Status = "not connected — press esc then c"
+			}
+			m.ser.Input.SetValue("")
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.ser.Input, cmd = m.ser.Input.Update(k)
+		return m, cmd
+	}
+	if m.tab == tabDoctor && m.doc.Editing {
+		switch key {
+		case "esc":
+			m.doc.Editing = false
+			m.doc.Input.Blur()
+			return m, nil
+		case "enter":
+			m.doc.Editing = false
+			m.doc.Input.Blur()
+			return m, m.saveGoConfigure(strings.TrimSpace(m.doc.Input.Value()))
+		}
+		var cmd tea.Cmd
+		m.doc.Input, cmd = m.doc.Input.Update(k)
+		return m, cmd
+	}
+	if m.tab == tabDoctor && m.doc.Confirm != "" {
+		m.doc.Confirm = ""
+		if key == "y" || key == "Y" {
+			return m, m.installFirmware()
+		}
+		m.doc.Msg = theme.Label.Render("cancelled")
+		return m, nil
+	}
+	if m.help {
+		if key == "?" || key == "esc" || key == "q" {
+			m.help = false
+		}
+		return m, nil
+	}
+
+	switch key {
+	case "ctrl+c", "q":
+		m.shutdown()
+		m.quiting = true
+		return m, tea.Quit
+	case "?":
+		m.help = true
+		return m, nil
+	case "1", "2", "3", "4", "5":
+		m.tab = tab(key[0] - '1')
+		if m.tab == tabSchematic {
+			m.files.Focus = 1
+		}
+		return m, nil
+	case "x", "esc":
+		if m.job != nil {
+			m.logs.Info("cancelling " + m.job.kind + "…")
+			m.job.cancel()
+		}
+		return m, nil
+	case "e":
+		return m, m.edit()
+	case "s":
+		return m, m.simulate()
+	case "b":
+		return m, m.build()
+	case "f":
+		return m, m.flash()
+	case "P":
+		m.persist = !m.persist
+		return m, nil
+	case "o":
+		return m, m.openSVG()
+	case "d":
+		if m.tab == tabWorkspace {
+			m.tab = tabSchematic
+		}
+		return m, m.drawSchematic(false)
+	}
+
+	switch m.tab {
+	case tabWorkspace:
+		switch key {
+		case "tab", "shift+tab":
+			m.files.Focus = 1 - m.files.Focus
+		case "up", "k":
+			m.files.Move(-1)
+		case "down", "j":
+			m.files.Move(1)
+		case "pgup":
+			m.logs.Scroll(10)
+		case "pgdown":
+			m.logs.Scroll(-10)
+		case "c":
+			m.logs.Clear()
+		case "enter":
+			return m, m.edit()
+		}
+	case tabSchematic:
+		switch key {
+		case "up", "k":
+			m.files.MoveModule(-1)
+		case "down", "j":
+			m.files.MoveModule(1)
+		case "enter":
+			return m, m.drawSchematic(false)
+		case "v":
+			m.sch.ToggleMode()
+			return m, m.drawSchematic(false)
+		case "+", "=":
+			m.sch.ZoomBy(1.5)
+			return m, m.drawSchematic(false)
+		case "-", "_":
+			m.sch.ZoomBy(1 / 1.5)
+			return m, m.drawSchematic(false)
+		case "r":
+			return m, m.drawSchematic(true)
+		}
+	case tabWaves:
+		switch key {
+		case "left", "h":
+			m.waves.MoveCursor(-1)
+		case "right", "l":
+			m.waves.MoveCursor(1)
+		case "H":
+			m.waves.Pan(-1)
+		case "L":
+			m.waves.Pan(1)
+		case "up", "k":
+			m.waves.MoveSignal(-1)
+		case "down", "j":
+			m.waves.MoveSignal(1)
+		case "+", "=":
+			m.waves.Zoom(true)
+		case "-", "_":
+			m.waves.Zoom(false)
+		case "0":
+			m.waves.Fit()
+		case "g":
+			return m, m.openVCD()
+		case "pgup":
+			m.simOut.Scroll(5)
+		case "pgdown":
+			m.simOut.Scroll(-5)
+		}
+	case tabSerial:
+		switch key {
+		case "c":
+			return m, m.toggleSerial()
+		case "[":
+			m.ser.CycleBaud(-1)
+		case "]":
+			m.ser.CycleBaud(1)
+		case "i", "enter":
+			return m, m.ser.Input.Focus()
+		case "C":
+			m.ser.Lines = nil
+		}
+	case tabDoctor:
+		switch key {
+		case "r":
+			m.doc.Running, m.doc.Report = true, nil
+			return m, m.runDoctor()
+		case "g":
+			m.doc.Editing = true
+			m.doc.Input.SetValue(m.deps.Cfg.GoConfigure.Root)
+			return m, m.doc.Input.Focus()
+		case "w":
+			m.doc.Confirm = "Install latest MicroPython firmware?"
+		case "p":
+			return m, m.probeBoard()
+		}
+	}
+	return m, nil
+}
+
+// ---- view ----
+
+func (m Model) bodyH() int { return max(3, m.h-3) }
+
+// View implements tea.Model.
+func (m Model) View() string {
+	if m.quiting {
+		return ""
+	}
+	if m.w == 0 {
+		return "loading…"
+	}
+	if m.help {
+		return m.statusBar() + "\n" + m.tabBar() + "\n" + helpView(m.tab, m.w, m.bodyH()) + "\n" + m.footer()
+	}
+	var body string
+	switch m.tab {
+	case tabWorkspace:
+		body = m.workspaceView()
+	case tabSchematic:
+		body = m.schematicView()
+	case tabWaves:
+		body = m.wavesView()
+	case tabSerial:
+		body = theme.Box(m.ser.Header(), m.ser.Body(m.bodyH()-2), m.w, m.bodyH(), true)
+	case tabDoctor:
+		board := "–"
+		if b, err := boards.Get(m.boardID()); err == nil {
+			board = b.Name
+		}
+		rw := min(52, max(36, m.w*2/5))
+		body = lipgloss.JoinHorizontal(lipgloss.Top,
+			theme.Box("Doctor · dependencies", m.doc.Checklist(), m.w-rw, m.bodyH(), false),
+			theme.Box("Setup", m.doc.Wizard(board), rw, m.bodyH(), true))
+	}
+	return m.statusBar() + "\n" + m.tabBar() + "\n" + body + "\n" + m.footer()
+}
+
+func (m Model) boardID() string {
+	if m.proj != nil {
+		return m.proj.Manifest.Board
+	}
+	return m.deps.Cfg.Board.Default
+}
+
+func (m Model) statusBar() string {
+	b, _ := boards.Get(m.boardID())
+	pill := theme.PillOff.Render(b.Name + " ○ not connected")
+	if p, _ := boards.PickPort(m.ports, b.ID, m.deps.Cfg.Board.Port); p.Name != "" && p.Board != "" {
+		pill = theme.Pill.Render(b.Name + " ● " + filepath.Base(p.Name))
+	}
+	top := "–"
+	if m.proj != nil {
+		top = m.proj.Manifest.Top
+	}
+	left := theme.Title.Render("shrike-tui") + " " + pill + " " + theme.Label.Render("top ") + theme.Text.Render(top)
+	u := m.util
+	k := u.Known()
+	bw := 8
+	if m.w < 120 {
+		bw = 4
+	}
+	gauges := theme.Gauge("LUT", u.LUT, toolchain.CapLUT, bw, "", k) + "  " +
+		theme.Gauge("DFF", u.DFF, toolchain.CapDFF, bw, "", k) + "  " +
+		theme.Gauge("BRAM", u.BRAMBits/1024, toolchain.CapBRAMBits/1024, bw, "kb", k)
+	gap := m.w - lipgloss.Width(left) - lipgloss.Width(gauges)
+	if gap < 1 {
+		return theme.Fit(left+" "+gauges, m.w, 1)
+	}
+	return left + strings.Repeat(" ", gap) + gauges
+}
+
+func (m Model) tabBar() string {
+	var parts []string
+	for i, n := range tabNames {
+		label := fmt.Sprintf("%d %s", i+1, n)
+		if tab(i) == m.tab {
+			parts = append(parts, theme.TabActive.Render(label))
+		} else {
+			parts = append(parts, theme.TabIdle.Render(label))
+		}
+	}
+	return theme.Fit(strings.Join(parts, " "), m.w, 1)
+}
+
+func (m Model) footer() string {
+	var s string
+	if m.job != nil {
+		s = theme.Warn.Render(fmt.Sprintf("⟳ %s %s", m.job.kind, time.Since(m.job.started).Round(time.Second))) + theme.Label.Render("  x cancel  ")
+	}
+	hints := []string{"e edit", "s sim", "d schematic", "b build", "f flash", "o open svg", "? help", "q quit"}
+	s += theme.Label.Render(strings.Join(hints, " · "))
+	if m.w > 0 && m.w < 100 {
+		s = theme.Warn.Render(fmt.Sprintf("terminal %dx%d < 100x30 · ", m.w, m.h)) + s
+	}
+	return theme.Fit(s, m.w, 1)
+}
+
+func (m Model) workspaceView() string {
+	h := m.bodyH()
+	sideW := min(36, max(24, m.w/4))
+	fileH := h / 2
+	modH := h - fileH
+	side := lipgloss.JoinVertical(lipgloss.Left,
+		theme.Box("Files", m.files.FileList(fileH-2, m.files.Focus == 0), sideW, fileH, m.files.Focus == 0),
+		theme.Box("Modules", m.files.ModuleList(modH-2, m.files.Focus == 1), sideW, modH, m.files.Focus == 1),
+	)
+	rightW := m.w - sideW
+	actH := 5
+	outH := h - actH
+	title := "Output"
+	if m.projErr != nil && m.proj == nil {
+		title = "Output · no project"
+	}
+	persist := theme.Label.Render("off")
+	if m.persist {
+		persist = theme.Good.Render("on")
+	}
+	bit := theme.Label.Render("not built")
+	if m.proj != nil {
+		if _, err := os.Stat(workflow.BitstreamPath(m.proj)); err == nil {
+			bit = theme.Good.Render("FPGA_bitstream_MCU.bin ✓")
+		}
+	}
+	actions := theme.Key.Render("s") + theme.Text.Render(" simulate   ") + theme.Key.Render("d") + theme.Text.Render(" schematic   ") +
+		theme.Key.Render("b") + theme.Text.Render(" build   ") + theme.Key.Render("f") + theme.Text.Render(" flash   ") +
+		theme.Key.Render("e") + theme.Text.Render(" edit   ") + theme.Key.Render("P") + theme.Text.Render(" persist: ") + persist + "\n" +
+		theme.Label.Render("bitstream: ") + bit + theme.Label.Render("   SRAM only — OTP is never written")
+	right := lipgloss.JoinVertical(lipgloss.Left,
+		theme.Box(title, m.logs.View(outH-2), rightW, outH, false),
+		theme.Box("Quick actions", actions, rightW, actH, false),
+	)
+	return lipgloss.JoinHorizontal(lipgloss.Top, side, right)
+}
+
+func (m Model) schematicView() string {
+	h := m.bodyH()
+	sideW := 30
+	side := theme.Box("Modules", m.files.ModuleList(h-2, true), sideW, h, false)
+	main := theme.Box(m.sch.Header(), m.sch.Body(), m.w-sideW, h, true)
+	return lipgloss.JoinHorizontal(lipgloss.Top, side, main)
+}
+
+func (m Model) wavesView() string {
+	h := m.bodyH()
+	waveH := max(5, h*2/3)
+	conH := h - waveH
+	title := "Waveforms"
+	if m.waves.Path != "" {
+		title += " · " + filepath.Base(m.waves.Path)
+	}
+	return lipgloss.JoinVertical(lipgloss.Left,
+		theme.Box(title, m.waves.Render(m.w-2, waveH-2), m.w, waveH, true),
+		theme.Box("$display output", m.simOut.View(conH-2), m.w, conH, false),
+	)
+}

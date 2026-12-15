@@ -10,10 +10,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/project"
 	"github.com/vicharak-in/shrike-tui/internal/schematic"
 	"github.com/vicharak-in/shrike-tui/internal/sim"
 	"github.com/vicharak-in/shrike-tui/internal/tools"
+	"github.com/vicharak-in/shrike-tui/internal/workflow"
 )
 
 func (a *app) printer() execx.Sink {
@@ -29,41 +29,6 @@ func (a *app) printer() execx.Sink {
 	}
 }
 
-// SimOptions builds sim options for a project (shared with the TUI).
-func SimOptions(p *project.Project, r *tools.Resolver, tb, top string) (sim.Options, error) {
-	srcs, err := p.SourceFiles()
-	if err != nil {
-		return sim.Options{}, err
-	}
-	var tbs []string
-	if tb != "" {
-		if !filepath.IsAbs(tb) {
-			tb = filepath.Join(p.Dir, tb)
-		}
-		tbs = []string{tb}
-	} else if _, err := os.Stat(p.Testbench()); err == nil {
-		tbs = []string{p.Testbench()}
-	} else {
-		tbs, _ = p.TestbenchFiles()
-	}
-	if top == "" {
-		top = p.TestbenchTop()
-		if tb != "" {
-			// derive from the testbench file's first module
-			if data, err := os.ReadFile(tb); err == nil {
-				if ms := project.ParseModules(string(data)); len(ms) > 0 {
-					top = ms[0].Name
-				}
-			}
-		}
-	}
-	return sim.Options{
-		Iverilog: r.Path("iverilog"), VVP: r.Path("vvp"),
-		Sources: srcs, Testbench: tbs, Top: top, WorkDir: p.SimDir(),
-		Includes: []string{p.SrcDir()},
-	}, nil
-}
-
 func (a *app) simCmd() *cobra.Command {
 	var tb, top string
 	var cols int
@@ -76,7 +41,7 @@ func (a *app) simCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opts, err := SimOptions(p, tools.New(a.cfg), tb, top)
+			opts, err := workflow.SimOptions(p, tools.New(a.cfg), tb, top)
 			if err != nil {
 				return err
 			}
@@ -140,11 +105,6 @@ func (a *app) waveCmd() *cobra.Command {
 	return cmd
 }
 
-// SchematicTools resolves schematic binaries (shared with the TUI).
-func SchematicTools(r *tools.Resolver) schematic.Tools {
-	return schematic.Tools{Yosys: firstNonEmpty(r.Path("yosys"), r.Yosys()), Netlistsvg: r.Path("netlistsvg"), Resvg: r.Path("resvg"), RsvgConvert: r.Path("rsvg-convert")}
-}
-
 func firstNonEmpty(s ...string) string {
 	for _, x := range s {
 		if x != "" {
@@ -186,9 +146,9 @@ func (a *app) schematicCmd() *cobra.Command {
 				return err
 			}
 			r := tools.New(a.cfg)
-			art, err := schematic.Generate(cmd.Context(), execx.OS{}, SchematicTools(r), schematic.Request{
+			art, err := schematic.Generate(cmd.Context(), execx.OS{}, workflow.SchematicTools(r), schematic.Request{
 				Sources: srcs, Module: module, Mode: m, Theme: schematic.Theme(theme), Zoom: zoom,
-				OutDir: filepath.Join(p.BuildDir(), "schematic"),
+				OutDir: workflow.SchematicDir(p),
 			}, a.printer())
 			if err != nil {
 				return err

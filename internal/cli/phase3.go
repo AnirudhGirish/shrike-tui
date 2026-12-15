@@ -15,27 +15,11 @@ import (
 	"github.com/vicharak-in/shrike-tui/internal/boards"
 	"github.com/vicharak-in/shrike-tui/internal/config"
 	"github.com/vicharak-in/shrike-tui/internal/execx"
-	"github.com/vicharak-in/shrike-tui/internal/project"
-	"github.com/vicharak-in/shrike-tui/internal/safety"
 	"github.com/vicharak-in/shrike-tui/internal/serial"
 	"github.com/vicharak-in/shrike-tui/internal/toolchain"
 	"github.com/vicharak-in/shrike-tui/internal/tools"
+	"github.com/vicharak-in/shrike-tui/internal/workflow"
 )
-
-// BuildInputs converts a project into toolchain inputs (shared with the TUI).
-func BuildInputs(p *project.Project, r *tools.Resolver) (toolchain.Project, toolchain.Tools, error) {
-	srcs, err := p.SourceFiles()
-	if err != nil {
-		return toolchain.Project{}, toolchain.Tools{}, err
-	}
-	return toolchain.Project{SrcDir: p.SrcDir(), BuildDir: p.BuildDir(), PCF: p.PCF(), Top: p.Manifest.Top, Sources: srcs},
-		toolchain.Tools{Verilator: r.Verilator(), Yosys: r.Yosys(), EDAPlacer: r.Path("eda-placer")}, nil
-}
-
-// BitstreamPath is where `shrike build` writes the SRAM bitstream.
-func BitstreamPath(p *project.Project) string {
-	return filepath.Join(toolchain.PathsFor(toolchain.Project{BuildDir: p.BuildDir()}).BitstreamDir, safety.SRAMBitstream)
-}
 
 // FormatUtil renders utilization as text gauges.
 func FormatUtil(u toolchain.Utilization) string {
@@ -79,7 +63,7 @@ func (a *app) buildCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tp, tt, err := BuildInputs(p, tools.New(a.cfg))
+			tp, tt, err := workflow.BuildInputs(p, tools.New(a.cfg))
 			if err != nil {
 				return err
 			}
@@ -118,10 +102,6 @@ func (a *app) buildCmd() *cobra.Command {
 	return cmd
 }
 
-func (a *app) boardTools(r *tools.Resolver) boards.Tools {
-	return boards.Tools{MPRemote: r.Path("mpremote"), Esptool: firstNonEmpty(r.Path("esptool"), r.Path("esptool.py"))}
-}
-
 func (a *app) flashCmd() *cobra.Command {
 	var port, ota, bin, board string
 	var persist bool
@@ -140,7 +120,7 @@ the board's existing main.py). OTP programming is never performed.`,
 				if perr != nil {
 					return perr
 				}
-				bin = BitstreamPath(p)
+				bin = workflow.BitstreamPath(p)
 			}
 			if board == "" {
 				if p != nil {
@@ -156,7 +136,7 @@ the board's existing main.py). OTP programming is never performed.`,
 				}
 			}
 			r := tools.New(a.cfg)
-			ad, err := boards.New(board, execx.OS{}, a.boardTools(r))
+			ad, err := boards.New(board, execx.OS{}, workflow.BoardTools(r))
 			if err != nil {
 				return err
 			}
@@ -299,7 +279,7 @@ Firmware comes from the latest GitHub release of vicharak-in/shrike unless
 				}
 			}
 			r := tools.New(a.cfg)
-			ad, err := boards.New(board, execx.OS{}, a.boardTools(r))
+			ad, err := boards.New(board, execx.OS{}, workflow.BoardTools(r))
 			if err != nil {
 				return err
 			}
