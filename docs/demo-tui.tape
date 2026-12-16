@@ -10,11 +10,16 @@ Set Theme "Catppuccin Mocha"
 Set WindowBar Colorful
 
 Hide
-Type "cd /tmp/shrike-demo/adder && clear && shrike"
+Type "cd /tmp/shrike-demo/adder && clear"
 Enter
-Sleep 2s
+Sleep 500ms
 Show
-Sleep 2s
+# the start-up screen plays while the project and tools load, then waits for Enter
+Type "shrike"
+Enter
+Sleep 4.5s
+Enter
+Sleep 1.5s
 
 # workspace: walk down into Modules, open one, preview its source
 Type "jjjjjj"

@@ -169,6 +169,11 @@ var settings = []setting{
 			m.persist = !m.persist
 			m.deps.Cfg.Board.Persist = m.persist
 		}},
+	{"General", "start-up screen", "the title screen shown while the project and tools load; Enter starts",
+		func(m *Model) string { return m.deps.Cfg.UI.Splash },
+		func(m *Model, _ int) {
+			m.deps.Cfg.UI.Splash = onOff(m.deps.Cfg.UI.Splash == "off")
+		}},
 }
 
 func (m *Model) saveSettings() tea.Cmd {

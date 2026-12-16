@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
 	"time"
@@ -238,5 +239,54 @@ func TestEditorOpensAtLine(t *testing.T) {
 	env = func(k string) string { return map[string]string{"EDITOR": "ed"}[k] }
 	if c := editorCommandAt(config.Default(), env, "m.v", 12); strings.Join(c.Args, " ") != "ed m.v" {
 		t.Fatalf("unknown editor: %v", c.Args)
+	}
+}
+
+func TestSplashRunsThenSkips(t *testing.T) {
+	m, _, _ := newTestModel(t, "blink")
+	m.splashOn = true
+	for _, sz := range [][2]int{{60, 16}, {80, 24}, {100, 30}, {160, 45}} {
+		m.w, m.h = sz[0], sz[1]
+		for _, k := range []int{0, 7, 15, splashTicks - 1} {
+			m.splashTick = k
+			v := m.View()
+			lines := strings.Split(v, "\n")
+			if len(lines) != m.h {
+				t.Fatalf("%dx%d tick %d: %d lines", m.w, m.h, k, len(lines))
+			}
+			for _, l := range lines {
+				if ansi.StringWidth(l) > m.w {
+					t.Fatalf("%dx%d tick %d: line wider than the terminal: %q", m.w, m.h, k, plain(l))
+				}
+			}
+			p := plain(v)
+			if !strings.Contains(p, "Built using Claude") || !strings.Contains(p, "made with") || !strings.Contains(p, "%") {
+				t.Fatalf("%dx%d: splash text missing:\n%s", m.w, m.h, p)
+			}
+		}
+	}
+	// while loading, keys (Enter included) do nothing
+	m.w, m.h = 120, 38
+	m.splashTick = 10
+	m = update(t, m, key("3"))
+	m = update(t, m, key("enter"))
+	if !m.splashOn || m.tab != tabWorkspace {
+		t.Fatal("a key ended the loading screen early")
+	}
+	// the ticks keep it animating; it never closes by itself
+	m.splashTick = splashTicks + splashGrace
+	nm, _ := m.Update(splashTickMsg{}) // not update(): the tick re-arms forever
+	m = nm.(Model)
+	if !m.splashOn || !strings.Contains(plain(m.View()), "Press Enter to start") {
+		t.Fatalf("no start button once loaded:\n%s", plain(m.View()))
+	}
+	m = update(t, m, key("enter"))
+	if m.splashOn {
+		t.Fatal("Enter did not start the app")
+	}
+	// q quits from the loading screen
+	m.splashOn, m.splashTick = true, 0
+	if nm, cmd := m.Update(key("q")); cmd == nil || !nm.(Model).quiting {
+		t.Fatal("q did not quit from the start-up screen")
 	}
 }

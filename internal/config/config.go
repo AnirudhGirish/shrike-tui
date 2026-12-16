@@ -20,6 +20,12 @@ type Config struct {
 	Editor      string            `toml:"editor"`
 	Schematic   SchematicConfig   `toml:"schematic"`
 	Waves       WavesConfig       `toml:"waves"`
+	UI          UIConfig          `toml:"ui"`
+}
+
+// UIConfig holds general TUI preferences.
+type UIConfig struct {
+	Splash string `toml:"splash"` // on | off: the 1.5 s start-up screen
 }
 
 // WavesConfig holds Waveforms-tab preferences. Every field is a string so
@@ -65,6 +71,7 @@ func Default() Config {
 		Board:     BoardConfig{Default: "shrike-lite", Baud: 115200},
 		Schematic: SchematicConfig{Theme: "dark", Zoom: 2, Protocol: "auto", View: "diagram"},
 		Waves:     defaultWaves,
+		UI:        UIConfig{Splash: "on"},
 	}
 }
 
@@ -136,6 +143,9 @@ func LoadFile(path string) (Config, error) {
 	}
 	if c.Schematic.Protocol == "" {
 		c.Schematic.Protocol = "auto"
+	}
+	if c.UI.Splash == "" {
+		c.UI.Splash = "on"
 	}
 	if c.Schematic.View == "" {
 		c.Schematic.View = "diagram"

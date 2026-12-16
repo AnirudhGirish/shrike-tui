@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.4
+
+- **Start-up screen.** `shrike` opens on a title screen: one small circuit animated three ways (its Verilog typing in, its waveform, its schematic with live wires), and a loading bar that ticks off the project, the toolchain and the board as they load underneath (about 3 s). Then "Press Enter to start" waits while the animations keep looping; `q` quits. Turn it off in settings (`,`) or with `splash = "off"` under `[ui]`.
+
 ## v0.1.3
 
 v0.1.2 was tagged but its release build never ran (GitHub had no macOS runner available); its changes ship here too.

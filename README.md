@@ -157,7 +157,7 @@ Run `shrike` inside a project. There are five views: **Workspace** (files, modul
 | `P` | Toggle persist: also write `main.py` so the bitstream reloads at power-up |
 | `o` | Open the current schematic SVG in your image viewer for unlimited zoom |
 | `x` / `esc` | Cancel the running job. The whole child process group is killed. |
-| `,` | Settings: number format, row spacing, external viewer, schematic view, board, baud. Changes apply at once and are saved to `config.toml`. |
+| `,` | Settings: number format, row spacing, external viewer, schematic view, board, baud, start-up screen. Changes apply at once and are saved to `config.toml`. |
 | `?` | Help: every key, for the tab you are on |
 | `q` | Quit. Running jobs are cancelled and serial ports closed. |
 
@@ -266,9 +266,12 @@ spacing = "auto"                      # auto (blank line between signals when th
 names = "wires"                       # wires (one row per wire) | all
 console = "on"                        # the $display panel under the waveforms
 viewer = "auto"                       # what g opens: auto (Surfer, then GTKWave) | surfer | gtkwave | a command
+
+[ui]
+splash = "on"                         # the start-up screen with "Press Enter to start" | off
 ```
 
-Everything in `[board]`, `[schematic]` and `[waves]` can also be changed from the settings panel (`,`) in the TUI.
+Everything in `[board]`, `[schematic]`, `[waves]` and `[ui]` can also be changed from the settings panel (`,`) in the TUI.
 
 ## How the build works
 

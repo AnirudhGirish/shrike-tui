@@ -58,6 +58,7 @@ type Deps struct {
 	Doctor     func(ctx context.Context) doctor.Report
 	Env        func(string) string
 	PortPoll   time.Duration                // 0 disables polling
+	Splash     bool                         // show the start-up screen
 	SaveConfig func(config.Config) error    // nil: settings are not saved
 	LookPath   func(string) (string, error) // nil: execx.LookPath
 }
@@ -70,6 +71,7 @@ func DefaultDeps(cfg config.Config, dir string) Deps {
 		Doctor: func(ctx context.Context) doctor.Report { return doctor.New(cfg).Run(ctx) },
 		Env:    os.Getenv, PortPoll: 3 * time.Second,
 		SaveConfig: func(c config.Config) error { return c.Save() },
+		Splash:     cfg.UI.Splash != "off",
 	}
 }
 
@@ -161,6 +163,9 @@ type Model struct {
 	filterIn     textinput.Model
 	console      bool // $display panel under the waveforms
 	probing      bool
+	splashOn     bool
+	splashTick   int
+	portsScanned bool
 	helpScroll   int
 	preview      filePreview
 	runs         map[string]runInfo // last result of each job kind
@@ -180,6 +185,7 @@ func New(d Deps) Model {
 		m.sch.Zoom = 2
 	}
 	m.applyConfig()
+	m.splashOn = d.Splash
 	return m
 }
 
@@ -200,6 +206,9 @@ func Run(ctx context.Context, cfg config.Config, dir string) error {
 // Init loads the project, runs doctor and polls ports.
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.loadProject(), m.runDoctor(), m.pollPorts()}
+	if m.splashOn {
+		cmds = append(cmds, splashTick())
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -642,6 +651,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case splashTickMsg:
+		if !m.splashOn {
+			return m, nil
+		}
+		m.splashTick++ // keeps animating until Enter
+		return m, splashTick()
+
 	case previewMsg:
 		m.applyPreview(msg)
 		return m, nil
@@ -691,7 +707,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case portsMsg:
-		m.ports = msg.ports
+		m.ports, m.portsScanned = msg.ports, true
 		if m.deps.PortPoll > 0 {
 			return m, tea.Tick(m.deps.PortPoll, func(time.Time) tea.Msg { return pollMsg{} })
 		}
@@ -872,6 +888,20 @@ func (m Model) finishJob(msg jobDoneMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
+	if m.splashOn && m.w >= minW && m.h >= minH {
+		switch key {
+		case "ctrl+c", "q":
+			m.splashOn = false // and quit below
+		case "enter", " ":
+			if m.splashReady() {
+				m.splashOn = false
+			}
+			return m, nil
+		default:
+			return m, nil
+		}
+	}
+	m.splashOn = false // a terminal too small for the screen goes straight in
 
 	// modal inputs first
 	if m.tab == tabSerial && m.ser.Input.Focused() {
@@ -1223,6 +1253,9 @@ func (m Model) View() string {
 	}
 	if m.w == 0 {
 		return "loading…"
+	}
+	if m.splashOn && m.w >= minW && m.h >= minH {
+		return m.splashView()
 	}
 	if m.w < minW || m.h < minH {
 		msg := fmt.Sprintf("shrike-tui needs at least %d×%d.\nThis terminal is %d×%d: please make it larger.\n\nq quits", minW, minH, m.w, m.h)
