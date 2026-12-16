@@ -2,6 +2,7 @@ package sim
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -14,6 +15,9 @@ const (
 	GlyphZ     = '─'
 	GlyphCross = '╳'
 	GlyphBus   = ' '
+	GlyphRise  = '╱'
+	GlyphFall  = '╲'
+	GlyphBusy  = '▞' // two or more changes inside one column: zoom in to see them
 )
 
 // View is a horizontal window onto the time axis.
@@ -26,23 +30,38 @@ type View struct {
 // ColTime returns the sample time for column c.
 func (v View) ColTime(c int) uint64 { return v.Start + uint64(c)*v.TimePerCol }
 
-// FitView returns a view that shows the whole dump in cols columns.
+// FitView returns a view that shows the whole dump in cols columns, with
+// a readable time step per column (see fitStep).
 func FitView(d *VCD, cols int) View {
 	if cols < 1 {
 		cols = 1
 	}
 	tpc := (d.EndTime + uint64(cols)) / uint64(cols)
-	if tpc == 0 {
-		tpc = 1
-	}
-	return View{TimePerCol: tpc, Cols: cols}
+	return View{TimePerCol: fitStep(tpc), Cols: cols}
 }
 
 // RenderSignal draws one signal row of exactly v.Cols runes.
 //
-// 1-bit signals use ▔ (high) and ▁ (low), ▒ for x and ─ for z. Buses draw a
-// ╳ at every value change followed by the hex value, e.g. "╳ 0x05  ╳ 0x06 ".
-func RenderSignal(s *Signal, v View) string {
+// 1-bit signals use ▔ (high) and ▁ (low), ╱ and ╲ for edges, ▒ for x and ─
+// for z. Buses draw a ╳ at every value change followed by the value, e.g.
+// "╳ 0x05  ╳ 0x06 ".
+func RenderSignal(s *Signal, v View) string { return RenderSignalRadix(s, v, RadixHex) }
+
+// RenderSignalRadix is RenderSignal with a choice of number format.
+// Columns after the end of the dump are left blank: nothing is known there.
+func RenderSignalRadix(s *Signal, v View, radix Radix) string {
+	out := []rune(renderSignal(s, v, radix))
+	if s.End > 0 {
+		for c := range out {
+			if v.ColTime(c) > s.End {
+				out[c] = ' '
+			}
+		}
+	}
+	return string(out)
+}
+
+func renderSignal(s *Signal, v View, radix Radix) string {
 	if v.TimePerCol == 0 {
 		v.TimePerCol = 1
 	}
@@ -51,8 +70,34 @@ func RenderSignal(s *Signal, v View) string {
 		samples[c] = s.ValueAt(v.ColTime(c))
 	}
 	if s.Width <= 1 && !isReal(samples) {
+		// n[c] counts changes inside column c's interval (previous sample,
+		// this sample]. A signal changing in every column, or several times
+		// within one, cannot be drawn honestly at this zoom (a clock would
+		// alias into a flat or irregular line), so it is marked busy (▞).
+		// A single change is an edge (╱ ╲); quiet columns are levels.
+		n := make([]int, len(samples))
+		for c := 1; c < len(samples); c++ {
+			n[c] = s.changesIn(v.ColTime(c-1), v.ColTime(c))
+		}
+		next := s.changesIn(v.ColTime(len(samples)-1), v.ColTime(len(samples)))
 		var b strings.Builder
-		for _, val := range samples {
+		for c, val := range samples {
+			right := next
+			if c+1 < len(samples) {
+				right = n[c+1]
+			}
+			busy := n[c] >= 2 || (n[c] == 1 && ((c > 0 && n[c-1] >= 1) || right >= 1))
+			switch {
+			case busy:
+				b.WriteRune(GlyphBusy)
+				continue
+			case n[c] == 1 && samples[c-1] == "0" && val == "1":
+				b.WriteRune(GlyphRise)
+				continue
+			case n[c] == 1 && samples[c-1] == "1" && val == "0":
+				b.WriteRune(GlyphFall)
+				continue
+			}
 			switch val {
 			case "1":
 				b.WriteRune(GlyphHigh)
@@ -76,7 +121,7 @@ func RenderSignal(s *Signal, v View) string {
 		for end < v.Cols && samples[end] == samples[start] {
 			end++
 		}
-		label := []rune(FormatValue(samples[start], s.Width))
+		label := []rune(FormatRadix(samples[start], s.Width, s.Kind, radix))
 		out[start] = GlyphCross
 		room := end - start - 1 // columns after the crossing
 		switch {
@@ -91,6 +136,18 @@ func RenderSignal(s *Signal, v View) string {
 		start = end
 	}
 	return string(out)
+}
+
+// changesIn counts value changes with t0 < time <= t1.
+func (s *Signal) changesIn(t0, t1 uint64) int {
+	i := sort.Search(len(s.Changes), func(i int) bool { return s.Changes[i].Time > t0 })
+	n := 0
+	for ; i < len(s.Changes) && s.Changes[i].Time <= t1; i++ {
+		if i == 0 || s.Changes[i].Value != s.Changes[i-1].Value {
+			n++
+		}
+	}
+	return n
 }
 
 func isReal(s []string) bool {
@@ -108,13 +165,14 @@ type RenderOptions struct {
 	NameWidth int
 	Signals   []*Signal // nil = all signals
 	Cursor    int       // column of the cursor, -1 = none
+	Radix     Radix
 }
 
 // Render draws a complete timing diagram: a time ruler plus one row per signal.
 func Render(d *VCD, o RenderOptions) []string {
 	sigs := o.Signals
 	if sigs == nil {
-		sigs = d.Signals
+		sigs = Visible(d)
 	}
 	nw := o.NameWidth
 	if nw == 0 {
@@ -128,9 +186,9 @@ func Render(d *VCD, o RenderOptions) []string {
 		}
 	}
 	var lines []string
-	lines = append(lines, pad("", nw)+" "+Ruler(o.View))
+	lines = append(lines, pad("", nw)+" "+d.TimeRuler(o.View))
 	for _, s := range sigs {
-		row := []rune(RenderSignal(s, o.View))
+		row := []rune(RenderSignalRadix(s, o.View, o.Radix))
 		if o.Cursor >= 0 && o.Cursor < len(row) {
 			row[o.Cursor] = '┃'
 		}
@@ -146,9 +204,35 @@ func displayName(s *Signal) string {
 		n = s.Scope[i+1:] + "." + n
 	}
 	if s.Width > 1 {
-		n += fmt.Sprintf("[%d]", s.Width)
+		n += fmt.Sprintf("[%d:0]", s.Width-1)
 	}
 	return n
+}
+
+// TimeRuler draws a time axis in real units ("╷0 ns     ╷10 ns"), with a
+// tick at every round time step that leaves room for its label.
+func (d *VCD) TimeRuler(v View) string {
+	r := make([]rune, v.Cols)
+	for i := range r {
+		r[i] = ' '
+	}
+	if v.TimePerCol == 0 {
+		v.TimePerCol = 1
+	}
+	span := v.TimePerCol * uint64(v.Cols)
+	// Widest label decides the spacing.
+	w := len([]rune(d.FormatTime(v.Start+span, span))) + 3
+	step := nice(v.TimePerCol * uint64(w))
+	first := (v.Start + step - 1) / step * step
+	for t := first; t < v.Start+span; t += step {
+		c := int((t - v.Start) / v.TimePerCol)
+		label := []rune("╷" + d.FormatTime(t, span))
+		if c+len(label) > v.Cols {
+			break
+		}
+		copy(r[c:], label)
+	}
+	return string(r)
 }
 
 // Ruler draws a time axis with a tick label every 10 columns.

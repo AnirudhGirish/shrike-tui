@@ -70,6 +70,37 @@ assign clk_en = 1'b1;   // keep the internal oscillator running
 
 On the SLG47910V, an output pin only drives when its *output enable* is 1, and the oscillator only runs when it's enabled. Forget either line and the LED never lights.
 
+### See it as a circuit
+
+```sh
+shrike schematic
+```
+```
+ clk ───┐  ┌──────────────────┐
+        │  │← LED_status  NOT ├──────┐        ┌────────────────────┐
+        │  └──────────────────┘      │        │0 ← LED_status      │
+        │                            └────────┤1               MUX ├──┐      ┌──────────────┐
+        └──────────────────────────────┐   ┌──┤S                   │  └──────┤D  LED_status ├──── LED
+           ┌──────────────────────┐    │   │  └────────────────────┘      ┌──┤>     DFF     │
+           │← counter      EQ ==  ├────┼───┤                              │  └──────────────┘
+           │← 49_999_999  32 bits │    └───┼──────────────────────────────┤
+           └──────────────────────┘        │  ┌───────────────┐           │  ┌───────────┐
+                                         ┌─┼──┤0        MUX   │         ┌─┼──┤D  counter │
+           ┌───────────────────┐         │ │  │1 ← 0  32 bits ├─────────┘ └──┤>    DFF   │
+           │← counter   ADD +  ├─────────┘ └──┤S              │              │   32 bits │
+           │← 1        32 bits │              └───────────────┘              └───────────┘
+           └───────────────────┘
+```
+
+This is the circuit yosys builds from your Verilog. Read it from the right:
+
+- **`counter`** is a 32-bit register (a `DFF` box, 32 flip-flops). On every rising edge of `clk` it loads whatever arrives at `D`.
+- That comes from a **MUX** (a switch): when its select input `S` is 1 it passes `0`, otherwise `counter + 1` from the **ADD** box. That's the `if`/`else` in the Verilog.
+- `S` comes from **EQ**, which checks `counter == 49_999_999`.
+- The same `S` drives the other MUX, which flips **`LED_status`** (through the `NOT` box) once a second. `LED_status` drives the `LED` output.
+
+`← counter` on an input means the value comes from the `counter` register; that wire isn't drawn because it would loop all the way back. Run `shrike schematic -o` to see the full drawing in your image viewer.
+
 ## 3. See how signals reach pins
 
 Open `io_map.pcf`:
@@ -91,8 +122,10 @@ shrike sim
 ```
 PASS: LED toggled 9 times
 ...
-LED                 ▁▁▁▁▁▁▔▔▔▔▔▔▁▁▁▁▁▁▔▔▔▔▔▔▁▁▁▁▁▁▔▔▔▔▔▔▁▁▁▁▁▁▔▔▔▔▔▔▁▁▁▁▁▁▔▔▔▔▔▔
-clk                 ▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁▁▔▁
+                      ╷0 ns           ╷200 ns          ╷400 ns          ╷600 ns         ╷800 ns
+LED                   ▁▁▁▁▁▁╱▔▔▔▔▔▔╲▁▁▁▁▁▁╱▔▔▔▔▔╲▁▁▁▁▁▁╱▔▔▔▔▔▔╲▁▁▁▁▁╱▔▔▔▔▔▔╲▁▁▁▁▁▁╱▔▔▔▔▔╲
+clk                   ▁▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞▞
+toggles[31:0]         ╳ 0     ╳ 1    ╳ 2   ╳ 3    ╳ 4    ╳ 5   ╳ 6    ╳ 7    ╳ 8   ╳ 9
 ```
 
 Simulating 50 million clock cycles would be slow, so the testbench (`tb/tb_main.v`) overrides the parameter:
@@ -101,7 +134,7 @@ Simulating 50 million clock cycles would be slow, so the testbench (`tb/tb_main.
 blink #(.HALF_PERIOD(4)) dut (...);
 ```
 
-Now the LED toggles every 4 cycles, and you can see it in the waveform: `LED` changes once for every few `clk` pulses. The testbench counts the toggles and prints `PASS` or `FAIL`. This is the habit to build: **prove a design in simulation before you spend time building it.**
+Now the LED toggles every 4 cycles, and you can see it in the waveform: `LED` rises and falls (`╱` `╲`) every 80 ns, and `toggles` counts up underneath. `clk` changes faster than one column of text can show, so it's drawn as `▞`; in the TUI's Waveforms tab, press `+` to zoom in and it becomes a square wave. The testbench counts the toggles and prints `PASS` or `FAIL`. This is the habit to build: **prove a design in simulation before you spend time building it.**
 
 ## 5. Build the bitstream
 
@@ -161,6 +194,6 @@ shrike build && shrike flash
 
 ## The same in the TUI
 
-Run `shrike` inside `blinky/`. Press `s` to simulate, `3` to see the waveforms, `b` to build and `f` to flash. Press `e` to edit the selected file in your editor.
+Run `shrike` inside `blinky/`. Press `s` to simulate, `3` to see the waveforms, `2` then `d` to draw the circuit, `b` to build and `f` to flash. Press `e` to edit the selected file in your editor.
 
 Next: **[2. Simulating a full adder](02-simulating-a-full-adder.md)**

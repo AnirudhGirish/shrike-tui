@@ -218,3 +218,181 @@ func TestGenerateReal(t *testing.T) {
 		}
 	}
 }
+
+func TestDescribeBlinkRTL(t *testing.T) {
+	got, err := Describe("../../testdata/schematic/blink-rtl.json", "blink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"in    clk",
+		"out   LED, LED_en, clk_en",
+		"counter    <= t1 ? 32'd0 : (counter + 1'b1)   (on clk rising)",
+		"LED_status <= t1 ? ~LED_status : LED_status   (on clk rising)",
+		"t1 = counter == 32'd49_999_999",
+		"LED    = LED_status",
+		"LED_en = 1'b1",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+}
+
+func TestDescribeFullAdderHierarchy(t *testing.T) {
+	got, err := Describe("../../testdata/schematic/full_adder-rtl.json", "full_adder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"ha0 : half_adder   a=a b=b  →  carry=c1 sum=s1",
+		"ha1 : half_adder   a=s1 b=cin  →  carry=c2 sum=sum",
+		"cout = c1 | c2",
+		"sum  = ha1.sum",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+}
+
+func TestDescribeSynthGateLevel(t *testing.T) {
+	got, err := Describe("../../testdata/schematic/blink-synth.json", "blink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"33 flip-flop",
+		"counter[0]  <= t2   (on clk rising, reset to 0 when t1)",
+		"LED_status  <= ~LED_status   (on clk rising, only when t1)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if _, err := Describe("../../testdata/schematic/blink-synth.json", "nope"); err == nil {
+		t.Fatal("unknown module should fail")
+	}
+}
+
+func TestLiteralAndUnparen(t *testing.T) {
+	bits := func(s string) []bit { // MSB-first string → LSB-first bits
+		var out []bit
+		for i := len(s) - 1; i >= 0; i-- {
+			out = append(out, bit{konst: s[i]})
+		}
+		return out
+	}
+	for in, want := range map[string]string{"1": "1'b1", "0101": "4'd5", "1x": "2'b1x", "10111110101111000001111111": "26'd49_999_999"} {
+		if got := literal(bits(in)); got != want {
+			t.Errorf("literal(%s) = %s, want %s", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"(a + b)": "a + b", "(a) & (b)": "(a) & (b)", "a": "a"} {
+		if got := unparen(in); got != want {
+			t.Errorf("unparen(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDiagramHalfAdder(t *testing.T) {
+	got, err := Diagram("../../testdata/schematic/full_adder-rtl.json", "full_adder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"a ─", "b ─", "cin ─",
+		"┤a     ha0      carry├", "┤b  half_adder    sum├",
+		"┤a     ha1      carry├",
+		"┤ OR ├──── cout",
+		"──── sum",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkDiagram(t, got)
+}
+
+func TestDiagramBlinkFeedbackAndClock(t *testing.T) {
+	got, err := Diagram("../../testdata/schematic/blink-rtl.json", "blink")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"clk ─", "D  LED_status", "D  counter", "32 bits", "┤>", "EQ ==",
+		"← 49_999_999", "← counter", "1 ← 0", "──── LED", "LED_en = 1'b1",
+		"← x  input comes from x", ">  clock input",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkDiagram(t, got)
+}
+
+func TestDiagramTooLarge(t *testing.T) {
+	_, err := Diagram("../../testdata/schematic/blink-synth.json", "blink")
+	if err == nil || !strings.Contains(err.Error(), "too many to draw") {
+		t.Fatalf("synth netlist should be refused: %v", err)
+	}
+}
+
+// checkDiagram verifies wires are continuous: every arm of a wire
+// character meets a wire with the opposite arm, a box pin (┤ ├), or, for a
+// horizontal end, a space before a port name.
+func checkDiagram(t *testing.T, s string) {
+	t.Helper()
+	body := strings.SplitN(s, "\n\n", 2)[0] // drop the legend
+	var grid [][]rune
+	for _, l := range strings.Split(body, "\n") {
+		grid = append(grid, []rune(l))
+	}
+	at := func(x, y int) rune {
+		if y < 0 || y >= len(grid) || x < 0 || x >= len(grid[y]) {
+			return ' '
+		}
+		return grid[y][x]
+	}
+	const (
+		L = 1 << iota
+		R
+		U
+		D
+	)
+	arms := map[rune]int{'─': L | R, '│': U | D, '┌': R | D, '┐': L | D, '└': R | U, '┘': L | U,
+		'├': U | D | R, '┤': U | D | L, '┬': L | R | D, '┴': L | R | U, '┼': L | R | U | D}
+	for y, row := range grid {
+		for x, r := range row {
+			a, ok := arms[r]
+			if !ok {
+				continue
+			}
+			// Box edges: pins sit on box borders and only one side is a wire.
+			if (r == '┤' || r == '├') && at(x, y-1) != '│' && at(x, y-1) != '┌' && at(x, y-1) != '┐' && at(x, y-1) != '├' && at(x, y-1) != '┤' {
+				continue
+			}
+			if r == '┤' || r == '├' {
+				continue
+			}
+			if a&R != 0 {
+				n := at(x+1, y)
+				if arms[n]&L == 0 && !(n == ' ' && at(x+2, y) != ' ') {
+					t.Errorf("wire ends to the right of %d,%d in %q", x, y, string(row))
+				}
+			}
+			if a&L != 0 {
+				n := at(x-1, y)
+				if arms[n]&R == 0 && !(n == ' ' && at(x-2, y) != ' ') {
+					t.Errorf("wire ends to the left of %d,%d in %q", x, y, string(row))
+				}
+			}
+			if a&D != 0 && arms[at(x, y+1)]&U == 0 {
+				t.Errorf("vertical ends below %d,%d", x, y)
+			}
+			if a&U != 0 && arms[at(x, y-1)]&D == 0 {
+				t.Errorf("vertical ends above %d,%d", x, y)
+			}
+		}
+	}
+}

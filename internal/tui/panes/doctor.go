@@ -2,6 +2,7 @@ package panes
 
 import (
 	"fmt"
+	"github.com/charmbracelet/lipgloss"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -79,7 +80,7 @@ func (d *Doctor) Checklist() string {
 // Wizard renders the Go Configure path editor and board firmware wizard.
 // Every line is styled on its own: lipgloss pads multi-line renders into a
 // block, which misaligns indented continuation lines.
-func (d *Doctor) Wizard(boardName string) string {
+func (d *Doctor) Wizard(boardName string, width int) string {
 	var b strings.Builder
 	line := func(parts ...string) { b.WriteString(strings.Join(parts, "") + "\n") }
 	lbl, key := theme.Label.Render, theme.Key.Render
@@ -104,7 +105,8 @@ func (d *Doctor) Wizard(boardName string) string {
 		b.WriteString(theme.Warn.Render(d.Confirm+" [y/N]") + "\n")
 	}
 	if d.Msg != "" {
-		b.WriteString(d.Msg + "\n")
+		// Results can be long (an mpremote error): wrap, don't cut.
+		b.WriteString(lipgloss.NewStyle().Width(max(10, width)).Render(d.Msg) + "\n")
 	}
 	return b.String()
 }

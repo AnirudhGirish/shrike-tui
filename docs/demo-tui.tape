@@ -16,21 +16,70 @@ Sleep 2s
 Show
 Sleep 2s
 
-# simulate, then look at the waveforms
+# workspace: walk down into Modules, open one, preview its source
+Type "jjjjjj"
+Sleep 800ms
+Type "k"
+Sleep 500ms
+Enter
+Sleep 1.5s
+Type "v"
+Sleep 2s
+Escape
+Sleep 500ms
+
+# simulate, then look at the waveforms: jump between cout's changes and
+# drop markers A, B, C on them, then filter by name
 Type "s"
 Sleep 4s
 Type "3"
 Sleep 1.5s
-Type "lllll"
+Type "j"
+Sleep 600ms
+Type "]"
 Sleep 1s
-Type "+"
+Type "m"
+Sleep 800ms
+Type "]"
+Sleep 800ms
+Type "m"
+Sleep 800ms
+Type "]"
+Sleep 800ms
+Type "m"
+Sleep 1.5s
+Screenshot docs/screenshot-waveforms.png
+Type "/"
+Sleep 400ms
+Type "c"
+Sleep 1.5s
+Enter
+Sleep 300ms
+Type "/"
+Escape
+Sleep 800ms
+Type ","
 Sleep 2s
+Escape
+Sleep 500ms
 
-# schematic of the selected module
+# schematic: the full adder as a box-and-wire diagram, then as text
 Type "2"
 Sleep 500ms
+Type "kk"
+Sleep 500ms
 Type "d"
-Sleep 5s
+Sleep 4s
+Screenshot docs/screenshot-schematic.png
+Sleep 1s
+Type "t"
+Sleep 3s
+Type "tt"
+Sleep 300ms
+Type "j"
+Sleep 300ms
+Type "d"
+Sleep 3s
 
 # environment checks
 Type "5"

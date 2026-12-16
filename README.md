@@ -37,8 +37,8 @@ Programming a Shrike normally means juggling the Go Configure GUI, a simulator, 
 | | |
 |---|---|
 | **One-command setup** | `shrike setup` installs iverilog, yosys, netlistsvg, mpremote and friends; handles Rosetta on Apple Silicon; finds Go Configure; puts MicroPython on the board. Safe to re-run. |
-| **Simulation in the terminal** | iverilog + vvp with Unicode waveforms right under your testbench output. No GTKWave window needed. |
-| **Real schematics** | IEEE gate diagrams of any module via yosys + netlistsvg, drawn inline in Kitty, iTerm2 and Sixel terminals (with a text fallback everywhere else). |
+| **Simulation in the terminal** | iverilog + vvp with Unicode waveforms right under your testbench output: a ruler in real time units, visible edges, each wire shown once, and in the TUI a value column, a time cursor and jump-to-next-change. No GTKWave window needed. |
+| **Real schematics** | Any module as a box-and-wire diagram drawn in characters (works in every terminal), as a text list of registers and logic, or as an IEEE gate drawing (yosys + netlistsvg) in Kitty, iTerm2, Sixel terminals and your image viewer. |
 | **Go Configure, headless** | The same lint → synth → place & route flow as the GUI, with LUT/FF/BRAM gauges and Fmax from eda-placer's report. |
 | **Flash and monitor** | Detects the board over USB, loads the bitstream, and gives you a MicroPython serial console. Wi-Fi flashing for Shrike-Fi. |
 | **A full TUI** | Run `shrike` with no arguments: files, modules, schematic, waveforms, serial and setup in one keyboard-driven screen. |
@@ -50,8 +50,8 @@ Programming a Shrike normally means juggling the Go Configure GUI, a simulator, 
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/schematic-full-adder.png" alt="Schematic of a full adder rendered by shrike"><br><sub><code>shrike schematic -m full_adder</code>: two half adders and an OR gate</sub></td>
-    <td width="50%"><img src="docs/screenshot-waveforms.png" alt="Waveform view in the shrike TUI"><br><sub>Waveforms tab: move the cursor with <code>h</code>/<code>l</code>, zoom with <code>+</code>/<code>-</code></sub></td>
+    <td width="50%"><img src="docs/screenshot-schematic.png" alt="A full adder drawn as boxes and wires in the shrike TUI"><br><sub>Schematic tab: a full adder as two half adders and an OR gate, drawn in characters. <code>t</code> switches to text, <code>o</code> opens the SVG.</sub></td>
+    <td width="50%"><img src="docs/screenshot-waveforms.png" alt="Waveform view in the shrike TUI"><br><sub>Waveforms tab: every signal's value at the cursor, <code>]</code> jumps to the next change, <code>+</code>/<code>-</code> zoom</sub></td>
   </tr>
 </table>
 
@@ -119,7 +119,7 @@ shrike setup                                          # 1. one-time: tools, Go C
 shrike init blinky --board shrike-lite --template blink
 cd blinky
 shrike sim                                            # 2. iverilog + vvp, then inline waveforms
-shrike schematic --module blink                       # 3. IEEE gate diagram in the terminal
+shrike schematic --module blink                       # 3. circuit diagram in the terminal
 shrike build                                          # 4. lint → synth → PnR → SRAM .bin, plus utilization
 shrike flash                                          # 5. mpremote cp + shrike.flash()
 shrike                                                # or do all of it from the TUI
@@ -137,7 +137,7 @@ shrike                                                # or do all of it from the
 | `shrike pins [--board B]` | List valid `io_map.pcf` assignments and the reserved MCU bridge pins |
 | `shrike sim [--signals a,b] [--tb FILE] [--top MOD]` | Compile and run the testbench, then print Unicode waveforms |
 | `shrike wave FILE.vcd [--signals a,b]` | Render any VCD file in the terminal |
-| `shrike schematic [-m MOD] [--mode rtl\|synth] [-o]` | Draw a schematic using Kitty, iTerm2, Sixel, chafa or text blocks. `-o` opens the SVG instead. |
+| `shrike schematic [-m MOD] [--mode rtl\|synth] [--text] [-o]` | Show a module's circuit: a picture in Kitty, iTerm2 and Sixel terminals, a box-and-wire diagram elsewhere. `--text` lists it as expressions; `-o` opens the full SVG in your image viewer. |
 | `shrike build [--dry-run] [--skip-lint] [-j N]` | Run the full build flow and print LUT/DFF/BRAM gauges |
 | `shrike flash [--persist] [--port P] [--ota URL]` | Load the SRAM bitstream over USB, or over Wi-Fi on Shrike-Fi |
 | `shrike monitor [--stop] [--port P] [--baud N]` | Open a serial console. `--stop` interrupts a running program (such as `main.py`) to reach the `>>>` prompt. |
@@ -155,19 +155,66 @@ Run `shrike` inside a project. There are five views: **Workspace** (files, modul
 | `e` | Edit the selected file in `$EDITOR` (nvim, vim, nano or `code --wait`). The file tree, module list and schematic refresh when you exit. |
 | `s` / `d` / `b` / `f` | Simulate, draw schematic, build, flash |
 | `P` | Toggle persist: also write `main.py` so the bitstream reloads at power-up |
-| `o` | Open the current schematic SVG in your browser for unlimited zoom |
+| `o` | Open the current schematic SVG in your image viewer for unlimited zoom |
 | `x` / `esc` | Cancel the running job. The whole child process group is killed. |
-| `?` | Help |
+| `,` | Settings: number format, row spacing, external viewer, schematic view, board, baud. Changes apply at once and are saved to `config.toml`. |
+| `?` | Help: every key, for the tab you are on |
 | `q` | Quit. Running jobs are cancelled and serial ports closed. |
 
 Each tab adds its own keys:
 
-- **Schematic:** `v` switches between the RTL and synthesized views, `+`/`-` zoom, `r` regenerates.
-- **Waveforms:** `h`/`l` move the cursor, `H`/`L` pan, `+`/`-` zoom, `0` fits the whole trace, `g` opens GTKWave or Surfer.
+- **Workspace:** `j`/`k` move through Files; moving past the last file continues into Modules (or press `tab`). On a module, `enter` (or `→`) opens a dropdown with its file and line, ports with directions and widths, parameters, the submodules it contains, the modules that use it, and how much logic it has (always blocks, assigns, gates). `v` previews the selected file, or a module's file at its declaration, with Verilog highlighting; the preview follows the selection, `J`/`K` scroll it and `v` or `esc` closes it. `e` opens the editor, at the module's line for nvim, vim, nano, VS Code and others. The Quick actions box lists the last simulation, build and flash with their results.
+
+- **Schematic:** `t` cycles diagram → text → picture, `v` switches between the RTL and synthesized views, `H`/`J`/`K`/`L` scroll, `+`/`-` zoom the picture, `r` regenerates.
 - **Serial:** `c` connects, `[`/`]` change the baud rate, `i` types into the input line. Inside the input, `ctrl+c` sends an interrupt to MicroPython.
 - **Doctor:** `r` re-checks, `g` sets the Go Configure path, `w` installs firmware, `p` probes the board.
 
-**Schematics in the terminal.** The CLI (`shrike schematic`) prints true graphics using Kitty, iTerm2 or Sixel when your terminal supports it, and falls back to chafa or truecolor half-blocks otherwise. Graphics escape codes can't live inside a cell-based layout, so the TUI pane always uses chafa or half-blocks. Press `o` for the crisp vector version. Rendered schematics are cached in `ffpga/build/schematic/`, keyed by a hash of your sources, module, mode, theme and zoom.
+Messages from a key press (a finished build, a missing tool, why a jump did not move) appear in the bottom line of every tab for a few seconds, and are kept in the Workspace output.
+
+### The Waveforms tab
+
+After `s` simulates, the Waveforms tab opens on the first signal that changes.
+
+- **Reading it.**
+  - Signals are grouped by module (`▾ tb_main`, `▾ dut`, …). A wire that appears under several names, such as a port seen from both sides, is listed once.
+  - The `value` column shows every signal at the cursor.
+  - `╱` and `╲` are rising and falling edges, and `╳` marks a change on a bus. `▞` means the signal changes faster than one column can show; press `+` to zoom in.
+  - `x` (unknown) is red and `z` (undriven) is amber. Integers are shown in decimal and other buses in hex.
+- **The info line** describes the selected signal over the whole run:
+  - a bit: rising and falling edges, its period and frequency if it repeats, and how much of the time it is high;
+  - a bus: how many times it changes, and its first and last values;
+  - either: how long it stayed unknown, and its other hierarchical names.
+- **Measuring with markers.** `m` drops a marker at the cursor, labelled A, then B, C and so on (up to 26). The letters sit under the time ruler, and a line under the waves lists every marker with the gap from the one before it and the matching frequency, the span from first to last, and where the cursor is relative to the nearest marker. For example, `markers A 70 ns · B 230 ns (+160 ns, 6.25 MHz) · C 390 ns (+160 ns, 6.25 MHz) · A→C 320 ns · cursor B+80 ns` shows that the LED toggles with a 160 ns period.
+
+| Key | Action |
+| --- | --- |
+| `h` / `l` | Move the cursor (`shift` moves faster). `Home` / `End` go to the start / end. |
+| `[` / `]` | Previous / next change of the selected signal |
+| `{` / `}` | Previous / next change on any signal (and select that signal) |
+| `j` / `k` | Select a signal |
+| `+` / `-`, `0` | Zoom around the cursor; fit the whole run |
+| `H` / `L` | Pan a quarter screen |
+| `m` | Add a marker at the cursor |
+| `'` / `"` | Jump to the next / previous marker |
+| `u` / `M` / `C` | Remove the last marker placed / the one nearest the cursor / all of them |
+| `/` | Filter signals by name as you type (`enter` keeps it, `esc` clears it) |
+| `r` | Number format: auto, hex, decimal, binary |
+| `a` | One row per wire, or every hierarchical name |
+| `z` | Hide or show the `$display` output |
+| `g` | Open the `.vcd` in Surfer or GTKWave (`brew install surfer`) |
+
+**Schematics in the terminal.** This is `shrike schematic -m full_adder` in macOS Terminal:
+
+```
+   a ───────┐  ┌────────────────────┐                                    ┌────┐
+   b ─────┐ └──┤a     ha0      carry├────────────────────────────────────┤ OR ├──── cout
+ cin ───┐ └────┤b  half_adder    sum├──┐    ┌────────────────────┐  ┌────┤    │
+        │      └────────────────────┘  └────┤a     ha1      carry├──┘    └────┘
+        │                                ┌──┤b  half_adder    sum├────┐
+        └────────────────────────────────┘  └────────────────────┘    └──────────── sum
+```
+
+A gate drawing squeezed into character cells loses its labels, so the TUI's Schematic tab opens on a **diagram** drawn with box-drawing characters. Gates, registers and submodules appear as labelled boxes, wires are routed between them, and `┼` marks a crossing (not a connection). A register's output that feeds back into earlier logic is shown as `← name` on the input it reaches, instead of a wire looping back. `t` switches to a **text** list of registers, logic and outputs as expressions, or to a block-character **picture**. `o` opens the full-resolution SVG in your image viewer. The CLI (`shrike schematic`) prints a true picture in Kitty, iTerm2 or Sixel terminals and the diagram elsewhere. Rendered schematics are cached in `ffpga/build/schematic/`, keyed by a hash of your sources, module, mode, theme and zoom.
 
 ## Project layout
 
@@ -211,7 +258,17 @@ ota_url = "http://192.168.1.50:8080/flash"
 theme = "dark"                        # dark | light
 zoom = 2.0
 protocol = "auto"                     # auto | kitty | iterm2 | sixel | chafa | blocks
+view = "diagram"                      # what the Schematic tab shows first: diagram | text | picture
+
+[waves]
+radix = "auto"                        # auto | hex | dec | bin
+spacing = "auto"                      # auto (blank line between signals when they fit) | compact
+names = "wires"                       # wires (one row per wire) | all
+console = "on"                        # the $display panel under the waveforms
+viewer = "auto"                       # what g opens: auto (Surfer, then GTKWave) | surfer | gtkwave | a command
 ```
+
+Everything in `[board]`, `[schematic]` and `[waves]` can also be changed from the settings panel (`,`) in the TUI.
 
 ## How the build works
 
@@ -265,7 +322,8 @@ Bug reports and pull requests are welcome, especially results from **Shrike-Fi**
 make test race vet lint
 make release            # cross-compiled binaries + checksums.txt in dist/
 go test -race ./...     # runs without boards or Go Configure: every adapter has an interface and a fake
-vhs docs/demo-cli.tape  # re-record the README demos (needs vhs, Go Configure and a board)
+vhs docs/demo-cli.tape  # re-record the CLI demo (needs vhs, Go Configure and a board)
+vhs docs/demo-tui.tape  # then the TUI demo and docs/screenshot-schematic.png
 ```
 
 | Package | Responsibility |
@@ -277,7 +335,7 @@ vhs docs/demo-cli.tape  # re-record the README demos (needs vhs, Go Configure an
 | `internal/project` | Scaffolding, `shrike.toml`, Verilog module parser |
 | `internal/pcf` | `io_map.pcf` parser, SLG47910V pin database, `io_spec_in.txt` generator |
 | `internal/sim` | iverilog/vvp runner, pure-Go VCD parser, Unicode waveform renderer |
-| `internal/schematic` | yosys → netlistsvg → themed SVG → PNG → Kitty, iTerm2, Sixel, chafa or half-blocks |
+| `internal/schematic` | yosys netlist → box-and-wire character diagram and text description; netlistsvg → themed SVG → PNG → Kitty, iTerm2, Sixel, chafa or half-blocks |
 | `internal/toolchain` | Lint, synth and PnR pipeline; `FPGA_DATA` encoder; SRAM bitstream packer; utilization parsers |
 | `internal/boards` | Board registry and pin maps, USB detection, mpremote/OTA flashing, firmware bootstrap |
 | `internal/serial` | Non-blocking serial client |

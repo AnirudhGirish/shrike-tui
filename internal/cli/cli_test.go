@@ -81,7 +81,7 @@ func TestWaveCmd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "clk") || !strings.Contains(out, "▔") || !strings.Contains(out, "count[8]") {
+	if !strings.Contains(out, "clk") || !strings.Contains(out, "▔") || !strings.Contains(out, "count[7:0]") {
 		t.Fatal(out)
 	}
 }

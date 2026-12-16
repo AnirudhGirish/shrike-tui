@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -56,7 +57,9 @@ type Deps struct {
 	ListPorts  func() ([]boards.Port, error)
 	Doctor     func(ctx context.Context) doctor.Report
 	Env        func(string) string
-	PortPoll   time.Duration // 0 disables polling
+	PortPoll   time.Duration                // 0 disables polling
+	SaveConfig func(config.Config) error    // nil: settings are not saved
+	LookPath   func(string) (string, error) // nil: execx.LookPath
 }
 
 // DefaultDeps wires real implementations.
@@ -66,6 +69,7 @@ func DefaultDeps(cfg config.Config, dir string) Deps {
 		SerialOpen: serial.OSOpener, ListPorts: boards.Detect,
 		Doctor: func(ctx context.Context) doctor.Report { return doctor.New(cfg).Run(ctx) },
 		Env:    os.Getenv, PortPoll: 3 * time.Second,
+		SaveConfig: func(c config.Config) error { return c.Save() },
 	}
 }
 
@@ -136,7 +140,7 @@ type Model struct {
 	files   panes.Files
 	logs    panes.Logs
 	simOut  panes.Logs
-	waves   panes.Waves
+	waves   *panes.Waves // pointer: Render fits the time axis, which must outlive View()
 	sch     panes.Schematic
 	ser     panes.Serial
 	serC    *serial.Client
@@ -147,18 +151,35 @@ type Model struct {
 	job     *job
 	nextID  int
 	quiting bool
+
+	note         *notice // footer notification, see notify
+	noteSeq      int
+	settingsOpen bool
+	setIdx       int
+	settingsErr  string
+	filtering    bool
+	filterIn     textinput.Model
+	console      bool // $display panel under the waveforms
+	probing      bool
+	helpScroll   int
+	preview      filePreview
+	runs         map[string]runInfo // last result of each job kind
+	serResume    string             // port whose serial monitor was closed for a board job
 }
 
 // New builds the root model.
 func New(d Deps) Model {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := Model{deps: d, ctx: ctx, cancel: cancel, ser: panes.NewSerial(d.Cfg.Board.Baud), doc: panes.NewDoctor(), persist: d.Cfg.Board.Persist}
+	m.waves = &panes.Waves{}
+	m.filterIn = newFilterInput()
 	m.sch.Mode = schematic.RTL
 	m.sch.Theme = schematic.Theme(d.Cfg.Schematic.Theme)
 	m.sch.Zoom = d.Cfg.Schematic.Zoom
 	if m.sch.Zoom == 0 {
 		m.sch.Zoom = 2
 	}
+	m.applyConfig()
 	return m
 }
 
@@ -239,9 +260,11 @@ func listen(ch <-chan tea.Msg) tea.Cmd {
 
 // startJob runs fn in the background, streaming lines; one job at a time.
 func (m *Model) startJob(kind string, fn func(ctx context.Context, sink execx.Sink) (any, error)) tea.Cmd {
+	if m.job == nil {
+		m.preview = filePreview{} // show the job's output, not a file
+	}
 	if m.job != nil {
-		m.logs.Info(fmt.Sprintf("busy: %s is running (x to cancel)", m.job.kind))
-		return nil
+		return m.notify(noteWarn, fmt.Sprintf("busy: %s is still running (x cancels it)", m.job.kind))
 	}
 	m.nextID++
 	id := m.nextID
@@ -280,8 +303,7 @@ func (m *Model) simulate() tea.Cmd {
 	}
 	opts, err := workflow.SimOptions(m.proj, m.deps.Resolver, "", "")
 	if err != nil {
-		m.logs.Error(err.Error())
-		return nil
+		return m.notify(noteBad, err.Error())
 	}
 	m.simOut.Clear()
 	run := m.deps.Runner
@@ -312,8 +334,7 @@ func (m *Model) build() tea.Cmd {
 	}
 	tp, tt, err := workflow.BuildInputs(m.proj, m.deps.Resolver)
 	if err != nil {
-		m.logs.Error(err.Error())
-		return nil
+		return m.notify(noteBad, err.Error())
 	}
 	run := m.deps.Runner
 	return m.startJob("build", func(ctx context.Context, sink execx.Sink) (any, error) {
@@ -332,8 +353,7 @@ func (m *Model) flash() tea.Cmd {
 	}
 	ad, err := boards.New(m.proj.Manifest.Board, m.deps.Runner, workflow.BoardTools(m.deps.Resolver))
 	if err != nil {
-		m.logs.Error(err.Error())
-		return nil
+		return m.notify(noteBad, err.Error())
 	}
 	req := boards.FlashRequest{Bitstream: workflow.BitstreamPath(m.proj), Persist: m.persist}
 	pick, warn := boards.PickPort(m.ports, ad.Info().ID, m.deps.Cfg.Board.Port)
@@ -341,12 +361,7 @@ func (m *Model) flash() tea.Cmd {
 		m.logs.Append(execx.Line{Stream: execx.Stderr, Text: "warning: " + warn})
 	}
 	req.Port = pick.Name
-	if m.serC != nil && m.ser.Port == req.Port {
-		m.logs.Info("closing serial monitor so mpremote can use " + req.Port)
-		m.serC.Close()
-		m.serC = nil
-		m.ser.Connected = false
-	}
+	m.releasePort(req.Port)
 	return m.startJob("flash", func(ctx context.Context, sink execx.Sink) (any, error) {
 		return nil, ad.Flash(ctx, req, sink)
 	})
@@ -358,13 +373,11 @@ func (m *Model) drawSchematic(force bool) tea.Cmd {
 	}
 	mod := m.files.SelectedModule()
 	if mod == "" {
-		m.logs.Error("no module selected")
-		return nil
+		return m.notify(noteWarn, "no module selected: pick one in the list on the left")
 	}
 	srcs, err := m.proj.SourceFiles()
 	if err != nil {
-		m.logs.Error(err.Error())
-		return nil
+		return m.notify(noteBad, err.Error())
 	}
 	req := schematic.Request{Sources: srcs, Module: mod, Mode: m.sch.Mode, Theme: m.sch.Theme, Zoom: m.sch.Zoom, OutDir: workflow.SchematicDir(m.proj)}
 	t := workflow.SchematicTools(m.deps.Resolver)
@@ -383,7 +396,17 @@ func (m *Model) drawSchematic(force bool) tea.Cmd {
 }
 
 func (m Model) schematicArea() (int, int) {
-	return max(10, m.w-30-2), max(3, m.bodyH()-2)
+	return max(10, m.w-m.schSideW()-2), max(3, m.bodyH()-2)
+}
+
+// schSideW sizes the schematic tab's module list to its names, leaving the
+// rest of the width to the diagram.
+func (m Model) schSideW() int {
+	w := 0
+	for _, mod := range m.files.Modules {
+		w = max(w, len(mod.Name))
+	}
+	return min(30, max(16, w+8))
 }
 
 func (m Model) renderImage() tea.Cmd {
@@ -410,8 +433,7 @@ func (m Model) renderImage() tea.Cmd {
 
 func (m *Model) openSVG() tea.Cmd {
 	if m.sch.Art.StyledSVG == "" {
-		m.logs.Info("no schematic yet — press d first")
-		return nil
+		return m.notify(noteWarn, "no schematic yet: press d to draw one first")
 	}
 	c := schematic.OpenCmd(m.sch.Art.StyledSVG)
 	run := m.deps.Runner
@@ -424,23 +446,13 @@ func (m *Model) openSVG() tea.Cmd {
 	}
 }
 
-func (m *Model) openVCD() tea.Cmd {
-	if m.waves.Path == "" {
-		return nil
-	}
-	c, ok := sim.ExternalViewer(execx.LookPath, m.waves.Path)
-	if !ok {
-		m.logs.Info("install GTKWave or Surfer to open .vcd files externally")
-		return nil
-	}
-	run := m.deps.Runner
-	return func() tea.Msg {
-		go run.Run(context.Background(), c, nil)
-		return nil
-	}
+func editorCommand(cfg config.Config, env func(string) string, file string) *exec.Cmd {
+	return editorCommandAt(cfg, env, file, 0)
 }
 
-func editorCommand(cfg config.Config, env func(string) string, file string) *exec.Cmd {
+// editorCommandAt opens file at line (when > 0) in editors whose syntax for
+// that is known; others just open the file.
+func editorCommandAt(cfg config.Config, env func(string) string, file string, line int) *exec.Cmd {
 	ed := cfg.Editor
 	for _, k := range []string{"VISUAL", "EDITOR"} {
 		if ed == "" {
@@ -463,6 +475,16 @@ func editorCommand(cfg config.Config, env func(string) string, file string) *exe
 			parts = append(parts, "--wait")
 		}
 	}
+	if line > 0 {
+		switch strings.TrimSuffix(filepath.Base(parts[0]), ".exe") {
+		case "vi", "vim", "nvim", "nano", "emacs", "micro", "hx", "kak", "mg", "joe":
+			return exec.Command(parts[0], append(parts[1:], fmt.Sprintf("+%d", line), file)...)
+		case "code", "code-insiders", "cursor", "codium":
+			return exec.Command(parts[0], append(parts[1:], "--goto", fmt.Sprintf("%s:%d", file, line))...)
+		case "subl", "zed":
+			return exec.Command(parts[0], append(parts[1:], fmt.Sprintf("%s:%d", file, line))...)
+		}
+	}
 	return exec.Command(parts[0], append(parts[1:], file)...)
 }
 
@@ -472,9 +494,10 @@ func (m *Model) edit() tea.Cmd {
 	}
 	rel := m.files.SelectedFile()
 	file := filepath.Join(m.proj.Dir, rel)
+	line := 0
 	if m.tab == tabSchematic || (m.tab == tabWorkspace && m.files.Focus == 1) {
 		if f := m.files.SelectedModuleFile(); f != "" {
-			file = f
+			file, line = f, m.files.SelectedModuleLine()
 		}
 	}
 	if rel == "" && file == m.proj.Dir {
@@ -484,7 +507,7 @@ func (m *Model) edit() tea.Cmd {
 	if env == nil {
 		env = os.Getenv
 	}
-	return tea.ExecProcess(editorCommand(m.deps.Cfg, env, file), func(err error) tea.Msg { return editorDoneMsg{err} })
+	return tea.ExecProcess(editorCommandAt(m.deps.Cfg, env, file, line), func(err error) tea.Msg { return editorDoneMsg{err} })
 }
 
 func (m *Model) toggleSerial() tea.Cmd {
@@ -540,6 +563,8 @@ func (m *Model) installFirmware() tea.Cmd {
 	port := ""
 	if p, _ := boards.PickPort(m.ports, ad.Info().ID, m.deps.Cfg.Board.Port); p.Name != "" {
 		port = p.Name
+		m.releasePort(port)
+		m.serResume = "" // the board reboots into its bootloader: nothing to reconnect to
 	}
 	m.tab = tabWorkspace
 	return m.startJob("firmware", func(ctx context.Context, sink execx.Sink) (any, error) {
@@ -575,9 +600,21 @@ func (m *Model) probeBoard() tea.Cmd {
 	if err != nil {
 		return nil
 	}
-	pick, _ := boards.PickPort(m.ports, ad.Info().ID, m.deps.Cfg.Board.Port)
+	pick, warn := boards.PickPort(m.ports, ad.Info().ID, m.deps.Cfg.Board.Port)
+	if pick.Name == "" {
+		if warn == "" {
+			warn = "no " + ad.Info().Name + " detected: plug it in over USB-C"
+		}
+		m.doc.Msg = theme.Warn.Render(warn)
+		return m.notify(noteWarn, warn)
+	}
+	if m.probing {
+		return nil
+	}
+	m.probing = true
+	m.releasePort(pick.Name)
 	ctx := m.ctx
-	m.doc.Msg = theme.Label.Render("probing…")
+	m.doc.Msg = theme.Label.Render("probing " + filepath.Base(pick.Name) + "…")
 	return func() tea.Msg {
 		ok, err := ad.Probe(ctx, pick.Name)
 		return probeMsg{ok, err}
@@ -600,7 +637,34 @@ func (m *Model) saveGoConfigure(path string) tea.Cmd {
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	return m.update(msg)
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case previewMsg:
+		m.applyPreview(msg)
+		return m, nil
+
+	case noticeExpiredMsg:
+		if m.note != nil && m.note.seq == msg.seq {
+			m.note = nil
+		}
+		return m, nil
+
+	case settingsSavedMsg:
+		m.settingsErr = ""
+		if msg.err != nil {
+			m.settingsErr = msg.err.Error()
+		}
+		return m, nil
+
+	case viewerDoneMsg:
+		if msg.err != nil && msg.quick {
+			return m, m.notify(noteBad, msg.name+" could not open the waveform: "+msg.err.Error())
+		}
+		return m, nil
+
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		if m.sch.Art.PNG != "" {
@@ -710,15 +774,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.runDoctor()
 
 	case probeMsg:
+		m.probing = false
+		var note tea.Cmd
 		switch {
 		case msg.err != nil:
 			m.doc.Msg = theme.Bad.Render("probe failed: " + msg.err.Error())
+			note = m.toast(noteBad, "probe failed: "+msg.err.Error())
 		case msg.ok:
-			m.doc.Msg = theme.Good.Render("✓ MicroPython + shrike module present — ready to flash")
+			m.doc.Msg = theme.Good.Render("✓ MicroPython and the shrike module are on the board: ready to flash")
+			note = m.toast(noteGood, "board ready: MicroPython and the shrike module answered")
 		default:
-			m.doc.Msg = theme.Warn.Render("MicroPython answered but `import shrike` failed — install firmware (w)")
+			m.doc.Msg = theme.Warn.Render("MicroPython answered, but `import shrike` failed. Press w to install the Shrike firmware.")
+			note = m.toast(noteWarn, "the shrike module is missing: press w to install the firmware")
 		}
-		return m, nil
+		return m, tea.Batch(note, m.resumeSerial())
 
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -734,6 +803,9 @@ func (m Model) finishJob(msg jobDoneMsg) (tea.Model, tea.Cmd) {
 	}
 	elapsed := time.Since(m.job.started).Round(100 * time.Millisecond)
 	m.job = nil
+	if !errors.Is(msg.err, context.Canceled) {
+		m.recordRun(msg)
+	}
 	var cmd tea.Cmd
 	if errors.Is(msg.err, context.Canceled) {
 		m.logs.Info(fmt.Sprintf("%s cancelled", msg.kind))
@@ -760,7 +832,18 @@ func (m Model) finishJob(msg jobDoneMsg) (tea.Model, tea.Cmd) {
 	case "schematic":
 		m.sch.Busy = false
 		if a, ok := msg.result.(schematic.Artifacts); ok && msg.err == nil {
-			m.sch.Art, m.sch.Image = a, ""
+			m.sch.Art, m.sch.Image, m.sch.Scroll, m.sch.ScrollX = a, "", 0, 0
+			if txt, err := schematic.Describe(a.JSON, m.sch.Module); err == nil {
+				m.sch.Text = txt
+			} else {
+				m.sch.Text = ""
+				m.logs.Error("schematic text: " + err.Error())
+			}
+			if dg, err := schematic.Diagram(a.JSON, m.sch.Module); err == nil {
+				m.sch.Diagram = dg
+			} else {
+				m.sch.Diagram = err.Error()
+			}
 			if a.PNG == "" {
 				m.sch.Status = theme.Warn.Render("SVG generated but no rasterizer (resvg/rsvg-convert) found — press o to view it\n" + a.StyledSVG)
 			}
@@ -772,12 +855,18 @@ func (m Model) finishJob(msg jobDoneMsg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			cmd = m.pollPorts()
 		}
+		cmd = tea.Batch(cmd, m.resumeSerial())
 	}
+	var note tea.Cmd
 	if msg.err != nil {
-		m.logs.Error(fmt.Sprintf("%s failed after %s: %v", msg.kind, elapsed, msg.err))
+		note = m.notify(noteBad, fmt.Sprintf("%s failed after %s: %v", msg.kind, elapsed, msg.err))
 	} else {
 		m.logs.Append(execx.Line{Stream: execx.Stdout, Text: fmt.Sprintf("✓ %s done in %s", msg.kind, elapsed)})
+		if msg.kind != "schematic" {
+			note = m.toast(noteGood, fmt.Sprintf("%s done in %s", msg.kind, elapsed))
+		}
 	}
+	cmd = tea.Batch(cmd, note)
 	return m, cmd
 }
 
@@ -834,10 +923,21 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.help {
-		if key == "?" || key == "esc" || key == "q" {
-			m.help = false
+		switch key {
+		case "?", "esc", "q":
+			m.help, m.helpScroll = false, 0
+		case "j", "down":
+			m.helpScroll = min(m.helpScroll+1, 40)
+		case "k", "up":
+			m.helpScroll = max(0, m.helpScroll-1)
 		}
 		return m, nil
+	}
+	if m.settingsOpen {
+		return m.settingsKey(key)
+	}
+	if m.filtering {
+		return m.filterKey(k)
 	}
 
 	switch key {
@@ -848,18 +948,22 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.help = true
 		return m, nil
+	case ",":
+		m.settingsOpen, m.settingsErr = true, ""
+		return m, nil
 	case "1", "2", "3", "4", "5":
 		m.tab = tab(key[0] - '1')
-		if m.tab == tabSchematic {
-			m.files.Focus = 1
-		}
 		return m, nil
 	case "x", "esc":
 		if m.job != nil {
 			m.logs.Info("cancelling " + m.job.kind + "…")
 			m.job.cancel()
+			return m, nil
 		}
-		return m, nil
+		if key == "x" {
+			return m, nil
+		}
+		// esc with no job: let the tab use it (close a preview, …)
 	case "e":
 		return m, m.edit()
 	case "s":
@@ -870,7 +974,10 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.flash()
 	case "P":
 		m.persist = !m.persist
-		return m, nil
+		if m.persist {
+			return m, m.notify(noteInfo, "flash will also write main.py, so the board reloads the bitstream at power-up")
+		}
+		return m, m.notify(noteInfo, "flash will load the bitstream into SRAM only (gone at power-off)")
 	case "o":
 		return m, m.openSVG()
 	case "d":
@@ -882,21 +989,68 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch m.tab {
 	case tabWorkspace:
+		f := &m.files
 		switch key {
 		case "tab", "shift+tab":
-			m.files.Focus = 1 - m.files.Focus
-		case "up", "k":
-			m.files.Move(-1)
-		case "down", "j":
-			m.files.Move(1)
-		case "pgup":
-			m.logs.Scroll(10)
-		case "pgdown":
-			m.logs.Scroll(-10)
+			f.Focus = 1 - f.Focus
+			return m, m.followPreview()
+		case "up", "k", "down", "j":
+			n := map[string]int{"up": -1, "k": -1, "down": 1, "j": 1}[key]
+			// The lists are stacked: moving past the end of one goes to
+			// the other.
+			switch {
+			case f.Focus == 0 && n > 0 && f.FileIdx >= len(f.Files)-1 && len(f.Modules) > 0:
+				f.Focus = 1
+			case f.Focus == 1 && n < 0 && f.ModIdx == 0:
+				f.Focus = 0
+			default:
+				f.Move(n)
+			}
+			return m, m.followPreview()
+		case "right", "l", " ":
+			if f.Focus == 1 {
+				if key == " " {
+					f.ToggleModule()
+				} else {
+					f.SetModuleOpen(true)
+				}
+			} else {
+				return m, m.openPreview()
+			}
+		case "left", "h":
+			if f.Focus == 1 {
+				f.SetModuleOpen(false)
+			} else if m.preview.path != "" {
+				m.preview = filePreview{}
+			}
+		case "enter":
+			if f.Focus == 1 {
+				f.ToggleModule()
+				return m, nil
+			}
+			return m, m.edit()
+		case "v":
+			if m.preview.path != "" {
+				m.preview = filePreview{}
+				return m, nil
+			}
+			return m, m.openPreview()
+		case "esc":
+			m.preview = filePreview{}
+		case "pgup", "K":
+			if m.preview.path != "" {
+				m.preview.scroll = max(0, m.preview.scroll-max(1, m.bodyH()/2))
+			} else {
+				m.logs.Scroll(10)
+			}
+		case "pgdown", "J":
+			if m.preview.path != "" {
+				m.preview.scroll = min(max(0, len(m.preview.lines)-3), m.preview.scroll+max(1, m.bodyH()/2))
+			} else {
+				m.logs.Scroll(-10)
+			}
 		case "c":
 			m.logs.Clear()
-		case "enter":
-			return m, m.edit()
 		}
 	case tabSchematic:
 		switch key {
@@ -909,6 +1063,16 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "v":
 			m.sch.ToggleMode()
 			return m, m.drawSchematic(false)
+		case "t":
+			m.sch.CycleView()
+		case "L", "shift+right":
+			m.sch.ScrollXBy(max(4, (m.w-32)/2))
+		case "H", "shift+left":
+			m.sch.ScrollXBy(-max(4, (m.w-32)/2))
+		case "pgdown", "J", "ctrl+d":
+			m.sch.ScrollBy(max(1, m.bodyH()/2))
+		case "pgup", "K", "ctrl+u":
+			m.sch.ScrollBy(-max(1, m.bodyH()/2))
 		case "+", "=":
 			m.sch.ZoomBy(1.5)
 			return m, m.drawSchematic(false)
@@ -919,25 +1083,93 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.drawSchematic(true)
 		}
 	case tabWaves:
+		w := m.waves
+		if w.VCD == nil && key != "pgup" && key != "pgdown" {
+			if strings.ContainsAny(key, "hjklHL[]{}+-0rmMuCagz/'\"") && len(key) == 1 {
+				return m, m.notify(noteWarn, "no waveform yet: press s to simulate")
+			}
+			return m, nil
+		}
 		switch key {
 		case "left", "h":
-			m.waves.MoveCursor(-1)
+			w.MoveCursor(-1)
 		case "right", "l":
-			m.waves.MoveCursor(1)
+			w.MoveCursor(1)
+		case "shift+left":
+			w.MoveCursor(-max(1, w.View.Cols/8))
+		case "shift+right":
+			w.MoveCursor(max(1, w.View.Cols/8))
 		case "H":
-			m.waves.Pan(-1)
+			w.Pan(-1)
 		case "L":
-			m.waves.Pan(1)
+			w.Pan(1)
+		case "home", "^":
+			w.Home()
+		case "end", "$":
+			w.End()
 		case "up", "k":
-			m.waves.MoveSignal(-1)
+			w.MoveSignal(-1)
 		case "down", "j":
-			m.waves.MoveSignal(1)
+			w.MoveSignal(1)
 		case "+", "=":
-			m.waves.Zoom(true)
+			w.Zoom(true)
 		case "-", "_":
-			m.waves.Zoom(false)
+			w.Zoom(false)
 		case "0":
-			m.waves.Fit()
+			w.Fit()
+		case "]", "[":
+			dir := map[string]int{"]": 1, "[": -1}[key]
+			if !w.JumpChange(dir) {
+				return m, m.notify(noteWarn, noChangeMsg(w.Selected(), dir))
+			}
+		case "}", "{":
+			dir := map[string]int{"}": 1, "{": -1}[key]
+			if w.JumpAny(dir) == nil {
+				return m, m.notify(noteWarn, map[int]string{1: "no signal changes after the cursor", -1: "no signal changes before the cursor"}[dir])
+			}
+		case "m":
+			mk, added, ok := w.AddMarker()
+			switch {
+			case !ok:
+				return m, m.notify(noteWarn, "all 26 markers are in use: u removes the last, M the nearest, C all")
+			case !added:
+				return m, m.notify(noteInfo, fmt.Sprintf("marker %c is already here", mk.Label))
+			case len(w.Markers) == 1:
+				return m, m.notify(noteInfo, "marker A set. Move and press m again for B: the gaps show under the waves")
+			}
+		case "'", "\"":
+			dir := map[string]int{"'": 1, "\"": -1}[key]
+			if len(w.Markers) == 0 {
+				return m, m.notify(noteWarn, "no markers yet: press m to put one at the cursor")
+			}
+			if _, ok := w.JumpMarker(dir); !ok {
+				return m, m.notify(noteInfo, map[int]string{1: "no marker after the cursor", -1: "no marker before the cursor"}[dir])
+			}
+		case "u":
+			if mk, ok := w.RemoveLastMarker(); ok {
+				return m, m.toast(noteInfo, fmt.Sprintf("removed marker %c (the last one placed)", mk.Label))
+			}
+			return m, m.notify(noteWarn, "no markers to remove")
+		case "M":
+			if mk, ok := w.RemoveNearestMarker(); ok {
+				return m, m.toast(noteInfo, fmt.Sprintf("removed marker %c (the nearest to the cursor)", mk.Label))
+			}
+			return m, m.notify(noteWarn, "no markers to remove")
+		case "C":
+			if n := w.ClearMarkers(); n > 0 {
+				return m, m.toast(noteInfo, fmt.Sprintf("removed all %d markers", n))
+			}
+		case "r":
+			w.CycleRadix()
+		case "a":
+			w.ToggleAll()
+		case "z":
+			m.console = !m.console
+		case "/":
+			m.filtering = true
+			m.filterIn.SetValue(w.Filter)
+			m.filterIn.CursorEnd()
+			return m, m.filterIn.Focus()
 		case "g":
 			return m, m.openVCD()
 		case "pgup":
@@ -980,6 +1212,10 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) bodyH() int { return max(3, m.h-3) }
 
+// The smallest terminal the layout is designed for; below it a notice asks
+// for a larger window instead of drawing a broken screen.
+const minW, minH = 60, 16
+
 // View implements tea.Model.
 func (m Model) View() string {
 	if m.quiting {
@@ -988,8 +1224,15 @@ func (m Model) View() string {
 	if m.w == 0 {
 		return "loading…"
 	}
+	if m.w < minW || m.h < minH {
+		msg := fmt.Sprintf("shrike-tui needs at least %d×%d.\nThis terminal is %d×%d: please make it larger.\n\nq quits", minW, minH, m.w, m.h)
+		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, lipgloss.NewStyle().Width(max(1, m.w)).Align(lipgloss.Center).Render(msg))
+	}
 	if m.help {
-		return m.statusBar() + "\n" + m.tabBar() + "\n" + helpView(m.tab, m.w, m.bodyH()) + "\n" + m.footer()
+		return m.statusBar() + "\n" + m.tabBar() + "\n" + helpView(m.tab, m.w, m.bodyH(), m.helpScroll) + "\n" + m.footer()
+	}
+	if m.settingsOpen {
+		return m.statusBar() + "\n" + m.tabBar() + "\n" + m.settingsView(m.w, m.bodyH()) + "\n" + m.footer()
 	}
 	var body string
 	switch m.tab {
@@ -1009,7 +1252,7 @@ func (m Model) View() string {
 		rw := min(52, max(36, m.w*2/5))
 		body = lipgloss.JoinHorizontal(lipgloss.Top,
 			theme.Box("Doctor · dependencies", m.doc.Checklist(), m.w-rw, m.bodyH(), false),
-			theme.Box("Setup", m.doc.Wizard(board), rw, m.bodyH(), true))
+			theme.Box("Setup", m.doc.Wizard(board, rw-2), rw, m.bodyH(), true))
 	}
 	return m.statusBar() + "\n" + m.tabBar() + "\n" + body + "\n" + m.footer()
 }
@@ -1066,12 +1309,49 @@ func (m Model) footer() string {
 	if m.job != nil {
 		s = theme.Warn.Render(fmt.Sprintf("⟳ %s %s", m.job.kind, time.Since(m.job.started).Round(time.Second))) + theme.Label.Render("  x cancel  ")
 	}
-	hints := []string{"e edit", "s sim", "d schematic", "b build", "f flash", "o open svg", "? help", "q quit"}
-	s += theme.Label.Render(strings.Join(hints, " · "))
+	switch {
+	case m.filtering:
+		s += m.filterIn.View() + theme.Label.Render("   enter keep · esc clear")
+	case m.note != nil:
+		s += m.note.render()
+	default:
+		s += theme.Label.Render(strings.Join(m.hints(), " · "))
+	}
 	if m.w > 0 && m.w < 100 {
 		s = theme.Warn.Render(fmt.Sprintf("terminal %dx%d < 100x30 · ", m.w, m.h)) + s
 	}
 	return theme.Fit(s, m.w, 1)
+}
+
+// hints are the footer's key reminders for the current tab, most useful
+// first (the line is cut at the terminal width).
+func (m Model) hints() []string {
+	switch {
+	case m.settingsOpen:
+		return []string{"j/k choose", "enter or h/l change", "esc close"}
+	case m.help:
+		return []string{"? or esc close"}
+	}
+	switch m.tab {
+	case tabWaves:
+		if m.waves.VCD == nil {
+			return []string{"s simulate", ", settings", "? help", "q quit"}
+		}
+		return []string{"h/l cursor", "[ ] change", "{ } any", "j/k signal", "+/- zoom", "m marker", "' \" markers", "/ filter", "z output", ", settings", "? help"}
+	case tabSchematic:
+		return []string{"d draw", "t diagram/text/picture", "v rtl/synth", "HJKL scroll", "o open svg", ", settings", "? help", "q quit"}
+	case tabSerial:
+		return []string{"c connect", "i type", "[ ] baud", "C clear", ", settings", "? help", "q quit"}
+	case tabDoctor:
+		return []string{"r re-check", "g Go Configure path", "w firmware", "p probe", ", settings", "? help", "q quit"}
+	}
+	if m.preview.path != "" {
+		return []string{"j/k next file", "J/K scroll", "e edit", "v close preview", "s sim", "b build", "f flash", ", settings", "? help"}
+	}
+	if m.files.Focus == 1 {
+		return []string{"j/k move", "enter details", "v view source", "e edit", "tab files", "s sim", "d schematic", "b build", "f flash", "? help"}
+	}
+	return []string{"j/k move", "enter edit", "v preview", "tab modules", "s sim", "d schematic", "b build", "f flash", ", settings", "? help"}
 }
 
 func (m Model) workspaceView() string {
@@ -1081,10 +1361,10 @@ func (m Model) workspaceView() string {
 	modH := h - fileH
 	side := lipgloss.JoinVertical(lipgloss.Left,
 		theme.Box("Files", m.files.FileList(fileH-2, m.files.Focus == 0), sideW, fileH, m.files.Focus == 0),
-		theme.Box("Modules", m.files.ModuleList(modH-2, m.files.Focus == 1), sideW, modH, m.files.Focus == 1),
+		theme.Box("Modules  (enter opens)", m.files.ModuleList(modH-2, m.files.Focus == 1), sideW, modH, m.files.Focus == 1),
 	)
 	rightW := m.w - sideW
-	actH := 5
+	actH := 6
 	outH := h - actH
 	title := "Output"
 	if m.projErr != nil && m.proj == nil {
@@ -1103,9 +1383,10 @@ func (m Model) workspaceView() string {
 	actions := theme.Key.Render("s") + theme.Text.Render(" simulate   ") + theme.Key.Render("d") + theme.Text.Render(" schematic   ") +
 		theme.Key.Render("b") + theme.Text.Render(" build   ") + theme.Key.Render("f") + theme.Text.Render(" flash   ") +
 		theme.Key.Render("e") + theme.Text.Render(" edit   ") + theme.Key.Render("P") + theme.Text.Render(" persist: ") + persist + "\n" +
-		theme.Label.Render("bitstream: ") + bit + theme.Label.Render("   SRAM only — OTP is never written")
+		theme.Label.Render("bitstream: ") + bit + theme.Label.Render("   SRAM only — OTP is never written") + "\n" +
+		m.lastRunsLine()
 	right := lipgloss.JoinVertical(lipgloss.Left,
-		theme.Box(title, m.logs.View(outH-2), rightW, outH, false),
+		m.outputBox(title, rightW, outH),
 		theme.Box("Quick actions", actions, rightW, actH, false),
 	)
 	return lipgloss.JoinHorizontal(lipgloss.Top, side, right)
@@ -1113,22 +1394,92 @@ func (m Model) workspaceView() string {
 
 func (m Model) schematicView() string {
 	h := m.bodyH()
-	sideW := 30
-	side := theme.Box("Modules", m.files.ModuleList(h-2, true), sideW, h, false)
-	main := theme.Box(m.sch.Header(), m.sch.Body(), m.w-sideW, h, true)
+	sideW := m.schSideW()
+	side := theme.Box("Modules", m.files.ModuleList(h-2, true), sideW, h, false) // the list j/k moves here
+	main := theme.Box(m.sch.Header(), m.sch.Body(m.w-sideW-2, h-2), m.w-sideW, h, true)
 	return lipgloss.JoinHorizontal(lipgloss.Top, side, main)
 }
 
 func (m Model) wavesView() string {
 	h := m.bodyH()
-	waveH := max(5, h*2/3)
-	conH := h - waveH
 	title := "Waveforms"
 	if m.waves.Path != "" {
 		title += " · " + filepath.Base(m.waves.Path)
 	}
+	if !m.console {
+		return theme.Box(title, m.waves.Render(m.w-2, h-2), m.w, h, true)
+	}
+	// The output box takes what its text needs (at least 4 rows, at most a
+	// quarter of the screen; it scrolls); the waveforms get the rest.
+	conH := min(max(4, m.simOut.Len()+2), max(4, h/4))
+	waveH := h - conH
 	return lipgloss.JoinVertical(lipgloss.Left,
 		theme.Box(title, m.waves.Render(m.w-2, waveH-2), m.w, waveH, true),
-		theme.Box("$display output", m.simOut.View(conH-2), m.w, conH, false),
+		theme.Box("$display output  (z hides)", m.simOut.View(conH-2), m.w, conH, false),
 	)
+}
+
+// noChangeMsg explains why [ or ] did not move.
+func noChangeMsg(s *sim.Signal, dir int) string {
+	if s == nil {
+		return "select a signal with j/k first"
+	}
+	name := s.Name
+	if i := strings.IndexByte(name, ' '); i > 0 {
+		name = name[:i]
+	}
+	if s.Transitions() == 0 {
+		return name + " never changes. Pick another signal with j/k, or press } to jump to the next change on any signal"
+	}
+	if dir > 0 {
+		return "no later change on " + name + ": press [ to go back, or Home for the start"
+	}
+	return "no earlier change on " + name
+}
+
+// outputView is the Workspace log, or a short guide while it is empty.
+func (m Model) outputView(h int) string {
+	if m.logs.Len() > 0 || m.proj == nil {
+		return m.logs.View(h)
+	}
+	k, t, l := theme.Key.Render, theme.Text.Render, theme.Label.Render
+	return strings.Join([]string{
+		t("Ready. A good order for a new design:"),
+		"",
+		"  " + k("s") + t("  simulate the testbench, then read the waveforms (tab 3)"),
+		"  " + k("d") + t("  draw the circuit yosys made from your Verilog (tab 2)"),
+		"  " + k("b") + t("  build the SRAM bitstream and see how much of the FPGA it uses"),
+		"  " + k("f") + t("  flash it to the board (volatile: gone at power-off)"),
+		"",
+		l("e edits the selected file · , opens settings · ? lists every key"),
+	}, "\n")
+}
+
+// releasePort closes the TUI's own serial monitor if it holds port, so that
+// mpremote can open it, and remembers to reconnect afterwards.
+func (m *Model) releasePort(port string) {
+	if m.serC == nil || m.ser.Port != port {
+		return
+	}
+	m.logs.Info("closing the serial monitor so mpremote can use " + port)
+	m.serC.Close()
+	m.serC, m.ser.Connected = nil, false
+	m.ser.Status = "paused while the board is busy"
+	m.serResume = port
+}
+
+// resumeSerial reconnects a monitor closed by releasePort.
+func (m *Model) resumeSerial() tea.Cmd {
+	port := m.serResume
+	m.serResume = ""
+	if port == "" || m.serC != nil {
+		return nil
+	}
+	m.ser.Port, m.ser.Status = port, "reconnecting…"
+	open, baud, ctx := m.deps.SerialOpen, m.ser.Baud(), m.ctx
+	return func() tea.Msg {
+		time.Sleep(500 * time.Millisecond) // let mpremote let go of the port
+		c, err := serial.Open(ctx, open, port, baud)
+		return serialOpenedMsg{c, err}
+	}
 }

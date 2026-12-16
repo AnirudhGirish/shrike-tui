@@ -152,10 +152,37 @@ func (m *mcuAdapter) Probe(ctx context.Context, port string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := m.run.Output(ctx, m.mp(port, "exec", "import shrike; print('SHRIKE_OK')"))
-	if err != nil {
-		return false, err
+	if strings.Contains(out, "SHRIKE_OK") {
+		return true, nil
 	}
-	return strings.Contains(out, "SHRIKE_OK"), nil
+	if err == nil || strings.Contains(out, "ImportError") || strings.Contains(out, "no module named") {
+		return false, nil // MicroPython answered; the shrike module is missing
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		return false, errors.New("the board did not answer within 10 s: press its reset button (or unplug and replug it) and probe again")
+	}
+	return false, ProbeError(out, err)
+}
+
+// ProbeError turns mpremote's output into an explanation of what to do.
+func ProbeError(out string, err error) error {
+	low := strings.ToLower(out)
+	switch {
+	case strings.Contains(low, "resource busy"), strings.Contains(low, "failed to access"),
+		strings.Contains(low, "could not exclusively lock"), strings.Contains(low, "permission denied"):
+		return errors.New("the serial port is in use by another program (a serial monitor, Thonny, screen, or another shrike). Close it and try again")
+	case strings.Contains(low, "could not enter raw repl"):
+		return errors.New("the board did not enter its REPL: a running program may be blocking it. Press reset (or unplug and replug) and try again")
+	case strings.Contains(low, "no device found"), strings.Contains(low, "no such file or directory"):
+		return errors.New("no board on that port any more: check the USB cable")
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			return fmt.Errorf("%s (%v)", l, err)
+		}
+	}
+	return err
 }
 
 // InstallFirmware for RP2040/RP2350: copy the .uf2 to the BOOTSEL drive.

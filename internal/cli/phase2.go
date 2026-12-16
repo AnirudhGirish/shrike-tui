@@ -59,7 +59,7 @@ func (a *app) simCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(a.out, "\nwaveforms (%s, %s, end %d):\n", filepath.Base(res.VCD), d.Timescale, d.EndTime)
+				fmt.Fprintf(a.out, "\nwaveforms (%s, 0 – %s):\n", filepath.Base(res.VCD), d.FormatTime(d.EndTime, d.EndTime))
 				for _, l := range sim.Render(d, sim.RenderOptions{View: sim.FitView(d, cols), Signals: sel, Cursor: -1}) {
 					fmt.Fprintln(a.out, l)
 				}
@@ -133,12 +133,23 @@ func firstNonEmpty(s ...string) string {
 func (a *app) schematicCmd() *cobra.Command {
 	var module, mode, theme, proto string
 	var zoom float64
-	var open bool
+	var open, text, diagram bool
 	var cols, rows int
 	cmd := &cobra.Command{
 		Use:     "schematic",
 		Aliases: []string{"sch"},
-		Short:   "Render a module as an IEEE gate schematic in the terminal",
+		Short:   "Show a module's circuit: as text, or as a gate drawing",
+		Long: `Shows a module's circuit, built from yosys's netlist.
+
+In terminals that can display images (Kitty, Ghostty, iTerm2, WezTerm,
+sixel terminals) it shows the gate schematic as a picture. Elsewhere, such
+as macOS Terminal, it draws the circuit with box-drawing characters:
+labelled boxes for gates, registers and submodules, joined by wires.
+
+  --text          list registers, logic and outputs as expressions instead
+  --diagram       force the box-and-wire drawing
+  -o, --open      open the full-resolution SVG in your image viewer
+  --protocol P    force a picture protocol (kitty, iterm2, sixel, chafa, blocks)`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := a.loadProject()
 			if err != nil {
@@ -173,18 +184,36 @@ func (a *app) schematicCmd() *cobra.Command {
 			if open {
 				return execx.OS{}.Run(cmd.Context(), schematic.OpenCmd(art.StyledSVG), nil)
 			}
-			if art.PNG == "" {
-				return nil
-			}
-			fmt.Fprintf(a.errOut, "png: %s\n", art.PNG)
 			pr, err := schematic.ParseProtocol(firstNonEmpty(proto, a.cfg.Schematic.Protocol))
 			if err != nil {
 				return err
 			}
 			chafa := r.Path("chafa")
-			if pr == "" {
+			auto := pr == ""
+			if auto {
 				pr = schematic.Detect(os.Getenv, chafa != "")
 			}
+			if text {
+				txt, err := schematic.Describe(art.JSON, module)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(a.out, txt)
+				return nil
+			}
+			if diagram || (auto && !pr.Inline()) || art.PNG == "" {
+				dg, err := schematic.Diagram(art.JSON, module)
+				if err != nil {
+					// Too large to draw: fall back to the text form.
+					fmt.Fprintln(a.errOut, err)
+					if dg, err = schematic.Describe(art.JSON, module); err != nil {
+						return err
+					}
+				}
+				fmt.Fprintln(a.out, dg)
+				return nil
+			}
+			fmt.Fprintf(a.errOut, "png: %s\n", art.PNG)
 			out, err := schematic.Renderer{Protocol: pr, Chafa: chafa, Runner: execx.OS{}}.Render(cmd.Context(), art.PNG, cols, rows)
 			if err != nil {
 				return err
@@ -199,6 +228,8 @@ func (a *app) schematicCmd() *cobra.Command {
 	cmd.Flags().Float64Var(&zoom, "zoom", 0, "rasterization zoom")
 	cmd.Flags().StringVar(&proto, "protocol", "", "auto | kitty | iterm2 | sixel | chafa | blocks | none")
 	cmd.Flags().BoolVarP(&open, "open", "o", false, "open the SVG in the OS viewer instead")
+	cmd.Flags().BoolVarP(&text, "text", "t", false, "describe the circuit as expressions instead of drawing it")
+	cmd.Flags().BoolVar(&diagram, "diagram", false, "draw boxes and wires with characters (default where images are unsupported)")
 	cmd.Flags().IntVar(&cols, "cols", 100, "image width in terminal cells")
 	cmd.Flags().IntVar(&rows, "rows", 30, "image height in terminal cells")
 	return cmd

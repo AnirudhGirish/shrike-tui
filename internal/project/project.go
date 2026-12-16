@@ -239,14 +239,25 @@ func (p *Project) Modules() ([]Module, error) {
 		return nil, err
 	}
 	var mods []Module
+	srcs := map[string]string{}
 	for _, f := range files {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err
 		}
+		srcs[f] = string(src)
 		for _, m := range ParseModules(string(src)) {
 			m.File = f
 			mods = append(mods, m)
+		}
+	}
+	known := map[string]bool{}
+	for _, m := range mods {
+		known[m.Name] = true
+	}
+	for i, m := range mods {
+		if d, ok := ModuleDetails(srcs[m.File], m.Name, known); ok {
+			mods[i].Details = &d
 		}
 	}
 	return mods, nil

@@ -205,7 +205,7 @@ func TestTabSwitching(t *testing.T) {
 		}
 	}
 	m = update(t, m, key("?"))
-	if !strings.Contains(plain(m.View()), "shrike-tui keys") {
+	if v := plain(m.View()); !strings.Contains(v, "Everywhere") || !strings.Contains(v, "OTP is never touched") {
 		t.Error("help modal")
 	}
 	m = update(t, m, key("esc"))
@@ -259,8 +259,29 @@ func TestSimulationFlowLoadsWaveforms(t *testing.T) {
 	m = update(t, m, key("l"))
 	m = update(t, m, key("+"))
 	m = update(t, m, key("j"))
-	if m.waves.Cursor != 1 || m.waves.Sig != 1 {
+	// Row 0 is the testbench heading, so the second signal is row 2.
+	if m.waves.Cursor != 1 || m.waves.Sig != 2 {
 		t.Fatalf("cursor %d sig %d", m.waves.Cursor, m.waves.Sig)
+	}
+	v = plain(m.View())
+	for _, want := range []string{"▾ ", "(testbench)", "value", "cursor ", "/col", "› "} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("waveform view missing %q:\n%s", want, v)
+		}
+	}
+	m = update(t, m, key("r"))
+	if m.waves.Radix.String() != "hex" {
+		t.Fatalf("radix %s", m.waves.Radix)
+	}
+	before := len(m.waves.Rows)
+	m = update(t, m, key("a"))
+	if !m.waves.ShowAll || len(m.waves.Rows) < before {
+		t.Fatalf("show all: %v %d → %d", m.waves.ShowAll, before, len(m.waves.Rows))
+	}
+	c := m.waves.Cursor
+	m = update(t, m, key("]"))
+	if m.waves.Cursor == c && !strings.Contains(m.logs.Plain(), "no later change") {
+		t.Fatal("] neither moved the cursor nor explained why")
 	}
 }
 
@@ -282,8 +303,10 @@ func TestJobStreamingAndCancel(t *testing.T) {
 		t.Fatal("line not streamed / job missing")
 	}
 	// a second job is refused while busy
-	if c := m.startJob("other", func(context.Context, execx.Sink) (any, error) { return nil, nil }); c != nil {
-		t.Fatal("second job started concurrently")
+	ran := false
+	m.startJob("other", func(context.Context, execx.Sink) (any, error) { ran = true; return nil, nil })
+	if m.job.kind == "other" || ran || m.note == nil || !strings.Contains(m.note.text, "busy") {
+		t.Fatal("second job started concurrently, or the refusal was not shown")
 	}
 	// cancel with x
 	nm, _ = m.Update(key("x"))
@@ -380,7 +403,7 @@ func TestSchematicMissingToolsShowsError(t *testing.T) {
 		t.Fatal("still busy")
 	}
 	if !strings.Contains(plain(m.View()), "not found") {
-		t.Fatal(plain(m.sch.Body()))
+		t.Fatal(plain(m.sch.Body(80, 20)))
 	}
 	m = update(t, m, key("v"))
 	if m.sch.Mode != "synth" {

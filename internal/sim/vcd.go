@@ -36,6 +36,7 @@ type Change struct {
 type Signal struct {
 	Var
 	Changes []Change
+	End     uint64 // last time in the dump (0 = unknown)
 }
 
 // ValueAt returns the value at time t (the last change at or before t), or "x".
@@ -200,6 +201,9 @@ func ParseVCD(r io.Reader) (*VCD, error) {
 	}
 	if inDefs && len(v.Signals) == 0 {
 		return nil, fmt.Errorf("not a VCD file (no $enddefinitions)")
+	}
+	for _, sg := range v.Signals {
+		sg.End = v.EndTime
 	}
 	return v, nil
 }

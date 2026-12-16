@@ -121,9 +121,15 @@ func LoadVCD(path string) (*VCD, error) {
 	return ParseVCD(f)
 }
 
-// ExternalViewer returns a command to open a VCD in GTKWave or Surfer.
-func ExternalViewer(lookPath func(string) (string, error), vcd string) (execx.Cmd, bool) {
-	for _, n := range []string{"surfer", "gtkwave"} {
+// ExternalViewer returns a command to open a VCD in an external waveform
+// viewer. pref is "auto" (Surfer, then GTKWave), a tool name, or a command
+// path. ok is false when nothing usable is installed.
+func ExternalViewer(lookPath func(string) (string, error), vcd, pref string) (execx.Cmd, bool) {
+	names := []string{"surfer", "gtkwave"}
+	if pref != "" && pref != "auto" {
+		names = []string{pref}
+	}
+	for _, n := range names {
 		if p, err := lookPath(n); err == nil {
 			return execx.Cmd{Name: p, Args: []string{vcd}}, true
 		}

@@ -11,6 +11,8 @@ type Module struct {
 	File  string
 	Line  int
 	IsTop bool // carries a (* top *) attribute
+	// Details is filled by Project.Modules: ports, parameters, instances.
+	Details *Details
 }
 
 var (

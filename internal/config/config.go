@@ -19,6 +19,17 @@ type Config struct {
 	Board       BoardConfig       `toml:"board"`
 	Editor      string            `toml:"editor"`
 	Schematic   SchematicConfig   `toml:"schematic"`
+	Waves       WavesConfig       `toml:"waves"`
+}
+
+// WavesConfig holds Waveforms-tab preferences. Every field is a string so
+// a missing key is told apart from an explicit "off".
+type WavesConfig struct {
+	Radix   string `toml:"radix"`   // auto | hex | dec | bin
+	Spacing string `toml:"spacing"` // auto | compact
+	Names   string `toml:"names"`   // wires (one row per wire) | all
+	Console string `toml:"console"` // on | off: the $display panel under the waves
+	Viewer  string `toml:"viewer"`  // auto | surfer | gtkwave | <command>
 }
 
 // GoConfigure holds paths into the proprietary Renesas toolchain. Any empty
@@ -44,6 +55,7 @@ type SchematicConfig struct {
 	Theme    string  `toml:"theme"`    // dark | light
 	Zoom     float64 `toml:"zoom"`     // resvg --zoom
 	Protocol string  `toml:"protocol"` // auto | kitty | iterm2 | sixel | chafa | none
+	View     string  `toml:"view"`     // diagram | text | picture: what the TUI shows first
 }
 
 // Default returns a config with sensible defaults.
@@ -51,9 +63,12 @@ func Default() Config {
 	return Config{
 		Tools:     map[string]string{},
 		Board:     BoardConfig{Default: "shrike-lite", Baud: 115200},
-		Schematic: SchematicConfig{Theme: "dark", Zoom: 2, Protocol: "auto"},
+		Schematic: SchematicConfig{Theme: "dark", Zoom: 2, Protocol: "auto", View: "diagram"},
+		Waves:     defaultWaves,
 	}
 }
+
+var defaultWaves = WavesConfig{Radix: "auto", Spacing: "auto", Names: "wires", Console: "on", Viewer: "auto"}
 
 // Dir returns the shrike-tui config directory. SHRIKE_CONFIG_DIR overrides.
 func Dir() (string, error) {
@@ -121,6 +136,21 @@ func LoadFile(path string) (Config, error) {
 	}
 	if c.Schematic.Protocol == "" {
 		c.Schematic.Protocol = "auto"
+	}
+	if c.Schematic.View == "" {
+		c.Schematic.View = "diagram"
+	}
+	for _, f := range []struct {
+		v   *string
+		def string
+	}{
+		{&c.Waves.Radix, defaultWaves.Radix}, {&c.Waves.Spacing, defaultWaves.Spacing},
+		{&c.Waves.Names, defaultWaves.Names}, {&c.Waves.Console, defaultWaves.Console},
+		{&c.Waves.Viewer, defaultWaves.Viewer},
+	} {
+		if *f.v == "" {
+			*f.v = f.def
+		}
 	}
 	return c, nil
 }
