@@ -55,6 +55,14 @@ Programming a Shrike normally means juggling the Go Configure GUI, a simulator, 
   </tr>
 </table>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/schematic-full-adder-dark.svg">
+    <img src="docs/schematic-full-adder.svg" alt="Schematic of the full adder drawn by yosys and netlistsvg: two half adders and an OR gate" width="720">
+  </picture>
+  <br><sub>The same full adder as the SVG that <code>o</code> (or <code>shrike schematic -o</code>) opens: drawn by yosys and netlistsvg from your Verilog, sharp at any zoom.</sub>
+</p>
+
 ### Supported boards
 
 All three Vicharak Shrike boards pair an MCU with the **Renesas ForgeFPGA SLG47910V** (1,120 five-input LUTs, which eda-placer counts as 560 six-input LUTs, plus 560 flip-flops and 32 kb of BRAM).
